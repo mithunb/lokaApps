@@ -2067,6 +2067,9 @@
       h += '<div class="pop-title">' + esc(nameOf(f || { properties: props })) + "</div>";
       h += photoHTML(props);
       if (props.description) h += '<p class="pop-caption">' + esc(api.cellShown(props.description)) + "</p>";
+      // the place's sound recordings, under the photograph, above the answers
+      // (atlas.js soundsHTML: one player, one recording at a time on the page)
+      if (api.soundsFor) h += api.soundsFor(srcLayer || L, props);
       h += '<div class="in-answers">';
       if (!hasIt.length) h += '<div class="in-from">This place says too little to answer any of the questions.</div>';
       hasIt.forEach(function (st) {

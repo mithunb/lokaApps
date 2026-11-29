@@ -770,6 +770,18 @@ export function textColumns(rows, fields, { nameCol = '', places = null } = {}) 
       passed.push({ column: f, notRead, strong: !!LABELS.strongNotRead(f, values), why: LABELS.NOT_READ_WHY[notRead] });
       continue;
     }
+    /* A column of sound recordings is never read (Mithun, 28 Nov 2026): its
+       cells are web addresses, so there is nothing in them to read, and a
+       reading asked of them came back with questions about file names. The
+       card plays them instead. One shared rule with the viewer
+       (atlas/label-rules.js isSoundColumn — links-only cells, https, a
+       playable type on the URL's path), and it sits with the people and
+       location rules, before the closed-list test, so the column's line says
+       what it is rather than offering to colour the map by it. */
+    if (LABELS.isSoundColumn(values)) {
+      passed.push({ column: f, sound: true, why: 'sound recordings — the place’s card plays them' });
+      continue;
+    }
     /* A column that says WHERE a place is — a state, a district, a village,
        a pincode — is never asked (Mithun, 28 Nov 2026; location is from the
        map). The address rule below catches a line of pieces ending the same

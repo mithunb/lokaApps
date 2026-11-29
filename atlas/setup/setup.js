@@ -1762,7 +1762,19 @@
        however long it is (api/lib/fragment.js). A file too big to send at all
        is refused whole, with its own plain sentence, before any of this. */
     if (!bits.length) bits.push("Nothing to fix.");
-    return bits.join(" ") + noWordsSays();
+    return bits.join(" ") + noWordsSays() + soundSays();
+  }
+  /* Sound found in the upload, said before the owner builds (Mithun, 28 Nov
+     2026: sound reaches an atlas as links in a column). A column of links to
+     recordings is not something to fix and not something to set — the card
+     plays them — so this is one plain sentence and no new control. Asked by
+     the rule the card itself uses (label-rules.js soundColumnOf). */
+  var HAS_SOUND = "These places have sound recordings — each place’s card will be able to play them.";
+  function soundSays() {
+    var rules = typeof LokaLabelRules !== "undefined" ? LokaLabelRules : null;
+    var rows = BENCH && BENCH.state && BENCH.state.canonical && BENCH.state.canonical.rows;
+    if (!rules || typeof rules.soundColumnOf !== "function" || !Array.isArray(rows) || !rows.length) return "";
+    return rules.soundColumnOf(rows) ? " " + HAS_SOUND : "";
   }
   /* What the upload lacks, said before the owner builds (Mithun, 28 Nov
      2026): a sheet with no written column — only categories, lists and

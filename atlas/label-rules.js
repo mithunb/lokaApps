@@ -1251,6 +1251,78 @@
     return [];
   }
 
+  /* Sound recordings, found exactly as photographs are (Mithun, 28 Nov 2026:
+     sound reaches an atlas as "links in a column"). Decided by what the cells
+     HOLD, never by what the column is called and never by one atlas: the
+     column whose filled cells are links — one, or a list of twelve — to a
+     file the browser can play.
+
+     The types are the ones a browser plays on its own: mp3, m4a, aac, ogg,
+     oga, opus, wav, flac. .webm and .mp4 are left out on purpose: they are
+     usually video, and a card that silently played a film would be a
+     surprise. https only, and the extension is read off the URL's PATHNAME,
+     so https://x/a.exe?x=.mp3 is not a recording — the same guard the
+     photographs use (isImageLink). */
+  var SOUND_PATH = /\.(mp3|m4a|aac|ogg|oga|opus|wav|flac)$/i;
+  function isSoundLink(token) {
+    var t = String(token || "").trim();
+    if (!/^https:\/\//i.test(t)) return false;
+    var u;
+    try { u = new URL(t); } catch (e) { return false; }
+    if (u.protocol !== "https:") return false;
+    return SOUND_PATH.test(u.pathname);
+  }
+  function soundLinksIn(v) { return tokensOf(v).filter(isSoundLink); }
+  /* Every token a sound link: a sentence that merely mentions an .mp3 is
+     prose, not a column of recordings. */
+  function isSoundCell(v) { var t = tokensOf(v); return t.length > 0 && t.every(isSoundLink); }
+  // a whole column: most of its filled cells hold nothing but recordings
+  function isSoundColumn(values) {
+    var list = values || [], filled = 0, sound = 0, miss = 0;
+    // a column of words is given up on as soon as it cannot reach the share,
+    // so asking this of every column of a long sheet stays cheap
+    var tooMany = (1 - VALUES_MOSTLY) * list.length;
+    for (var i = 0; i < list.length; i++) {
+      var s = cellOf(list[i]);
+      if (!s) continue;
+      filled++;
+      if (isSoundCell(s)) sound++;
+      else if (++miss > tooMany) return false;
+    }
+    return !!filled && sound / filled >= VALUES_MOSTLY;
+  }
+  /* The layer's sound column, or "". Takes rows (plain objects) or features.
+     The machinery's own columns are never it. */
+  function soundColumnOf(rows) {
+    var list = (rows || []).map(function (r) { return r && r.properties ? r.properties : (r || {}); });
+    if (!list.length) return "";
+    var cols = [], seen = Object.create(null);
+    list.forEach(function (p) { Object.keys(p).forEach(function (k) { if (!seen[k]) { seen[k] = true; cols.push(k); } }); });
+    for (var c = 0; c < cols.length; c++) {
+      var k = cols[c];
+      if (k.charAt(0) === "_" || /^pattern_\d+(_why)?$/.test(k)) continue;
+      if (isSoundColumn(list.map(function (p) { return p[k]; }))) return k;
+    }
+    return "";
+  }
+  /* The recordings of one place. Given the layer's rows the column is decided
+     from the whole layer; given the place alone, a cell counts only when it
+     is links-only, so a recording linked inside a description is never taken
+     for the place's sound. */
+  function soundLinksOf(props, rows) {
+    var p = props && props.properties ? props.properties : (props || {});
+    if (Array.isArray(rows) && rows.length) {
+      var col = soundColumnOf(rows);
+      return col ? soundLinksIn(p[col]) : [];
+    }
+    var keys = Object.keys(p);
+    for (var k = 0; k < keys.length; k++) {
+      if (keys[k].charAt(0) === "_" || /^pattern_\d+(_why)?$/.test(keys[k])) continue;
+      if (isSoundCell(p[keys[k]])) return soundLinksIn(p[keys[k]]);
+    }
+    return [];
+  }
+
   return {
     isPeopleQuestion: isPeopleQuestion,
     isPeopleColumn: isPeopleColumn,
@@ -1284,6 +1356,12 @@
     photoLinksOf: photoLinksOf,
     imageLinksIn: imageLinksIn,
     isImageLink: isImageLink,
+    isSoundLink: isSoundLink,
+    isSoundCell: isSoundCell,
+    isSoundColumn: isSoundColumn,
+    soundLinksIn: soundLinksIn,
+    soundColumnOf: soundColumnOf,
+    soundLinksOf: soundLinksOf,
     distinctHeadings: distinctHeadings,
     NOUN_WORDS: NOUN_WORDS,
     NOUN_MAX: NOUN_MAX,

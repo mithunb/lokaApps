@@ -103,6 +103,11 @@ const page = new Function('LokaLabelRules', 'esc', 'DATA',
   lift(atlasJs, 'unbrace') + lift(atlasJs, 'cellShown') + lift(atlasJs, 'unquotePiece') + lift(atlasJs, 'tagArr') + lift(atlasJs, 'safeArr') +
   lift(atlasJs, 'linksIn') + lift(atlasJs, 'colLabel') + lift(atlasJs, 'sourceLine') + lift(atlasJs, 'sourceHTML') + line(atlasJs, /  var LOKA_ORDER = .*/) + lift(atlasJs, 'lokaFields') +
   line(atlasJs, /  var UUID_RE = .*/) + lift(atlasJs, 'lokaShaped') + lift(atlasJs, 'isLoka') + line(atlasJs, /  var LOKA_TAG_PAGE = .*/) + lift(atlasJs, 'lokaLinkHTML') +
+  /* the card's sound rule, lifted whole (atlas.js playsAsSound): the one
+     question the player asks, so a card of ordinary columns is shown to lose
+     nothing to it. Only the layer's places are reached for here. */
+  'function keyHost(L) { return L; }\nfunction keyFeatures(L) { return ((DATA[L && L.id] || {}).features) || []; }\n' +
+  line(atlasJs, /  var SND_COL = .*/) + lift(atlasJs, 'hasSoundRules') + lift(atlasJs, 'soundColumn') + lift(atlasJs, 'playsAsSound') +
   'function labelInfoHTML(full) { return "<i>" + esc(full) + "</i>"; }\n' +
   'function shotsHTML(links) { return links && links.length ? \'<div class="pop-shots">\' + links.map(esc).join("|") + "</div>" : ""; }\n' +
   lift(atlasJs, 'cardFieldsHTML') +

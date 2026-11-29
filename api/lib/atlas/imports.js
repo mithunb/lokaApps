@@ -16,6 +16,8 @@ import crypto from 'node:crypto';
 import { DATA_DIR } from './registry.js';
 import { DATASETS_ROOT, PRIVATE_ROOT } from './jobs.js';
 import { detectDelimiter, prettify, pinNamesFor } from '../fragment.js';
+// the one copy of the column rules the viewer uses (atlas/label-rules.js)
+import { LABELS } from './short-labels.js';
 import { trimFeatureCollection } from './coords.js';
 
 const IMPORTS_DIR = path.join(DATA_DIR, 'imports');
@@ -377,6 +379,11 @@ export function dropSearchIndex(datasetId, layerId) {
 function cardFieldFor(col, values, imageColumn) {
   const f = { label: prettify(col), property: String(col) };
   if (col === imageColumn) f.type = 'image';
+  /* A column of links to recordings is drawn as the card's player, never as
+     chips of web addresses (Mithun, 28 Nov 2026). The owner sees it in the
+     card's column list under the words it will show there, by the rule the
+     card itself uses (atlas/label-rules.js isSoundColumn). */
+  else if (LABELS.isSoundColumn(values)) { f.type = 'sound'; f.label = 'Sound recordings'; }
   else if (detectDelimiter(values) === ';') f.type = 'tags';
   return f;
 }

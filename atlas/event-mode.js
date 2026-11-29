@@ -538,6 +538,7 @@
         h += '<div class="pop-sub">Venue ' + esc(f && f._evNo || "") + (n ? " · " + esc(countWord(n, "session", "sessions")) : "") + "</div>";
         h += '<div class="pop-title">' + esc(name) + "</div>";
         h += photoHTML(props);
+        if (api.soundsFor) h += api.soundsFor(srcLayer || L, props);
         if (props.address) h += '<p class="ev-addr">' + esc(api.cellShown(props.address)) + "</p>";
         h += programmeHTML(props, mode, todayIn(mode.timeZone), esc);
         h += '<button type="button" class="ev-around-link" data-ev-around="' + esc(f && f._evNo || "") + '">What’s around here</button>';
@@ -551,6 +552,8 @@
       if (!L._ev.osm) {
         h += photoHTML(props);
         if (props.description) h += '<p class="pop-caption">' + esc(api.cellShown(props.description)) + "</p>";
+        // the place's sound recordings, as every other card plays them (atlas.js soundsHTML)
+        if (api.soundsFor) h += api.soundsFor(srcLayer || L, props);
       }
       var pt = f && f.geometry && f.geometry.coordinates;
       var nv = pt ? nearestVenue(pt) : null;

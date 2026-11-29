@@ -657,6 +657,10 @@
         return holder;
       },
       shotsHTML: shotsHTML, linksIn: linksIn, cellShown: cellShown,
+      /* the recordings a place carries, drawn by the card's one copy of the
+         player (soundsHTML): the same block on Standard, Insight, Event and
+         Explore, and one recording playing on the page at a time */
+      soundsHTML: soundsHTML, soundsFor: soundsFor, soundLinksFor: soundLinksFor, stopSound: stopSound,
       /* a mode's card draws the layer's own card fields with the ordinary card's one copy of
          the rules and markup (cardFieldsHTML), prints its Source line the same way (sourceHTML),
          and knows a LOKA layer */
@@ -2524,6 +2528,12 @@
         if (v !== undefined && v !== null && v !== "") { v = unbrace(v); if (v) nonEmpty.push(v); }
       });
       if (!nonEmpty.length) return;
+      /* A column of sound recordings is never a key, however few different
+         links it holds: its cells are web addresses, and a map coloured by
+         one would be a map coloured by a file name. The card plays them
+         instead (soundsHTML). One rule with the reading and the card
+         (label-rules.js isSoundColumn). */
+      if (LokaLabelRules.isSoundColumn && LokaLabelRules.isSoundColumn(nonEmpty)) return;
       // multi-value cells: the same rule the server uses (fragment.js detectDelimiter)
       var delim = null;
       [";", ","].forEach(function (d) {
@@ -7377,6 +7387,7 @@
     pop.on("close", function () { if (CARD_TOKEN === token) { CARD_TOKEN = null; say(null); } });
   }
   function openPopup(L, feature, lngLat, offsetPx, anchor, rows) {
+    stopSound();  // another place is being opened: whatever was playing stops
     hideHint();   // the popup says everything the tooltip did, and more
     dismissCue(); // a card is open: the reader has found the way in
     var html = popupHTML(L, feature.properties, feature);
@@ -7728,6 +7739,8 @@
     if (!shots.length && typeof LokaLabelRules.photoLinksOf === "function") shots = LokaLabelRules.photoLinksOf(props);
     h += shotsHTML(shots);
     if (caption) h += '<p class="pop-caption">' + esc(String(caption).trim()) + "</p>";
+    // the recordings sit under the photograph and its caption, above the answers
+    h += soundsFor(L, props);
     if (krows) h += krows.outerHTML;
     return h;
   }
@@ -7792,6 +7805,11 @@
         esc(labText) + (fl.shortened ? " " + labelInfoHTML(fl.full) : "") + "</span>";
       if (o.skip && o.skip(fld.property, v, fld)) return;         // the caller's card said it already (the key rows, a mode's own lead)
       if (/^pattern_\d+(_why)?$/.test(fld.property)) return;      // never show the machinery's name
+      /* The column the card PLAYS is not printed again as a row of raw web
+         addresses (soundsHTML said it above). Only that column: a cell that
+         merely looks like a recording, in a column the card does not play,
+         keeps its row — nothing a place carries may become unreachable. */
+      if (playsAsSound(L, fld.property, v)) return;
       if (srcLine && String(v).trim() === String(srcLine).trim()) return;   // the Source line said it
       if (fld.type === "tags") {
         var arr = Array.isArray(v) ? v : tagArr(v);
@@ -7911,6 +7929,8 @@
       // the kicker first ("SURVEY VILLAGE · GORAKHPUR"), then the name
       if (sub) h += '<div class="pop-sub">' + esc(sub) + "</div>";
       if (title) h += '<div class="pop-title">' + esc(title) + "</div>" + byLoka;
+      // the recordings, above the answers, as they are on a LOKA card (lokaLead)
+      h += soundsFor(L, props);
       if (krows) h += krows.outerHTML;
     }
     /* A layer's popup rows are generated from its columns when it is added, so
@@ -8001,6 +8021,278 @@
       '<span class="pop-shot-at" aria-live="polite">1 / ' + shots.length + "</span>" +
       "</div>";
   }
+
+  /* ---- the sound recordings on a card ----
+
+     A place can carry recordings the same way it carries photographs: a column
+     of web addresses, found by what the cells hold rather than by what the
+     column is called (atlas/label-rules.js soundLinksOf). This is the one
+     place the card draws them — the ordinary card, Standard, Insight, Event
+     and Explore all call soundsHTML, so a recording looks and behaves the same
+     wherever a place is opened.
+
+     Quiet by design: no browser's own <audio> chrome, which arrives in a
+     different shape and colour in every browser and is as wide as the card. A
+     row is a play button, what the recording is called, how far through it is,
+     and a line you can tap to move within it.
+
+     Nothing is fetched until somebody presses play. The card carries the
+     address in an attribute, not in an <audio> tag, so opening a place with
+     twelve recordings on it costs no megabytes at all; the player is made on
+     the first press. One recording plays at a time on the whole page: starting
+     another stops the first, and so does closing the card. */
+  var SOUNDS_FIRST = 3;     // shown straight away; the rest are one press behind "Show all"
+  var SOUNDS_MAX = 50;      // drawn at most, so a place with four hundred still opens at once
+  var SND_PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5 3.4l8 4.6-8 4.6z"/></svg>';
+  var SND_PAUSE = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">' +
+    '<rect x="4.4" y="3.4" width="2.6" height="9.2" rx=".7"/><rect x="9" y="3.4" width="2.6" height="9.2" rx=".7"/></svg>';
+  var SND_WAIT = '<span class="wait-mark" aria-hidden="true"><i></i><i></i><i></i></span>';   // the one waiting mark (wait.js)
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  /* What a recording is called. "Recording 3", unless the file name carries a
+     date (20240429, or 2024-04-29) — then it is that date, which is what
+     somebody looking at a list of field recordings wants to read. Nothing is
+     guessed from anything else: a name made up from a file name would be a
+     file name dressed as a fact. */
+  function soundName(url, i) {
+    var plain = "Recording " + (i + 1);
+    var tail = String(url || "").split("?")[0].split("#")[0];
+    tail = tail.slice(tail.lastIndexOf("/") + 1);
+    var m = tail.match(/(^|[^\d])(\d{4})-?(\d{2})-?(\d{2})([^\d]|$)/);
+    if (!m) return plain;
+    var y = Number(m[2]), mo = Number(m[3]), d = Number(m[4]);
+    if (y < 1900 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) return plain;
+    return d + " " + MONTHS[mo - 1] + " " + y;
+  }
+  /* What the button says: "Show all 12" while none have been shown yet, then
+     the next page of fifty, then whatever is left — the count is always of
+     recordings somebody can still reach. */
+  function soundsMoreText(left, total) {
+    if (left > SOUNDS_MAX) return "Show " + SOUNDS_MAX + " more";
+    return left === total - SOUNDS_FIRST ? "Show all " + total : "Show " + left + " more";
+  }
+  function soundsHTML(links) {
+    var all = (links || []).filter(function (u) { return u; });
+    if (!all.length) return "";
+    var n = all.length, drawn = all;
+    var rows = drawn.map(function (u, i) {
+      var what = "recording " + (i + 1) + " of " + n;
+      return '<div class="pop-snd' + (i >= SOUNDS_FIRST ? " more" : "") + '" data-state="idle" ' +
+        'data-src="' + esc(u) + '" data-what="' + esc(what) + '">' +
+        '<button type="button" class="pop-snd-go" aria-pressed="false" aria-label="Play ' + esc(what) + '">' + SND_PLAY + "</button>" +
+        '<div class="pop-snd-body">' +
+        '<div class="pop-snd-line"><span class="pop-snd-name">' + esc(soundName(u, i)) + "</span>" +
+        '<span class="pop-snd-time"></span></div>' +   // how long it is, once the recording itself says
+        '<div class="pop-snd-bar" role="slider" tabindex="0" aria-label="Position in ' + esc(what) + '" ' +
+        'aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Not started"><i></i></div>' +
+        "</div></div>";
+    }).join("");
+    var h = '<div class="pop-sounds" data-n="' + n + '">' +
+      '<div class="pop-snd-head"><span class="pop-lbl">Sound recordings</span>' +
+      '<span class="pop-fold-n">' + n + "</span></div>" + rows;
+    /* Every recording is reachable, however many there are: three show, and
+       each press of the button brings fifty more into the card's own scroll
+       — never a cap that leaves some of them unreachable. */
+    if (n > SOUNDS_FIRST) h += '<button type="button" class="pop-snd-all">' + esc(soundsMoreText(n - SOUNDS_FIRST, n)) + "</button>";
+    return h + "</div>";
+  }
+  /* The recordings of one place, by the shared rule — a cell holding nothing
+     but links to a playable file (label-rules.js soundLinksOf). Given the
+     layer's places the column is decided from the whole layer; given the place
+     alone, its own links-only cell. */
+  function hasSoundRules() {
+    return typeof LokaLabelRules !== "undefined" && LokaLabelRules && typeof LokaLabelRules.soundLinksOf === "function";
+  }
+  /* Which column a layer keeps its recordings in, worked out once for the
+     layer whose card is open rather than for every card (the answer is a fact
+     about the whole layer).
+     Held against the places themselves, not against a count of them: a layer
+     reloaded in the same session hands back new place objects, and a cache
+     keyed on "this layer, this many places" would have answered for the old
+     ones. */
+  var SND_COL = { id: "", first: null, n: -1, col: "" };
+  function soundColumn(L) {
+    if (!L || !hasSoundRules()) return "";
+    var H = keyHost(L), feats = keyFeatures(H);
+    if (!feats.length) return "";
+    if (SND_COL.id !== H.id || SND_COL.first !== feats[0] || SND_COL.n !== feats.length) {
+      SND_COL.id = H.id; SND_COL.first = feats[0]; SND_COL.n = feats.length;
+      try { SND_COL.col = LokaLabelRules.soundColumnOf(feats) || ""; } catch (e) { SND_COL.col = ""; }
+    }
+    return SND_COL.col;
+  }
+  function soundLinksFor(L, props) {
+    if (!hasSoundRules()) return [];
+    try {
+      var col = soundColumn(L);
+      if (col) return LokaLabelRules.soundLinksIn(props[col]);
+      // no layer behind this card (a mode's stand-in, a check): the place alone
+      var H = L && keyHost(L);
+      if (H && keyFeatures(H).length) return [];
+      return LokaLabelRules.soundLinksOf(props) || [];
+    } catch (e) { return []; }
+  }
+  function soundsFor(L, props) { return soundsHTML(soundLinksFor(L, props)); }
+  /* Is this column the one the card PLAYS? Only then may the card leave its
+     cell out of the rows below — anything else would lose words nobody can
+     reach any other way. A column of mixed media (a photograph here, a
+     recording there) is not the layer's sound column: it is not played, so it
+     is printed, exactly as it was before any of this. The same question
+     soundLinksFor asks, so the two can never disagree. */
+  function playsAsSound(L, prop, v) {
+    if (!hasSoundRules()) return false;
+    try {
+      var col = soundColumn(L);
+      if (col) return prop === col && LokaLabelRules.isSoundCell(v);   // words in a sound column ("tape lost") stay on the card
+      var H = L && keyHost(L);
+      if (H && keyFeatures(H).length) return false;
+      return LokaLabelRules.isSoundCell(v);    // no places to hand: the place alone, as soundLinksFor reads it
+    } catch (e) { return false; }
+  }
+
+  // the one recording playing anywhere on the page, and the row it belongs to
+  var SND = { el: null, row: null };
+  function sndClock(s) {
+    if (!(s > 0) && s !== 0) return "";
+    var whole = Math.max(0, Math.floor(s));
+    return Math.floor(whole / 60) + ":" + ("0" + (whole % 60)).slice(-2);
+  }
+  function sndState(row, state) {
+    if (!row) return;
+    row.setAttribute("data-state", state);
+    var go = row.querySelector(".pop-snd-go");
+    if (!go) return;
+    var playing = state === "playing", loading = state === "loading";
+    go.innerHTML = loading ? SND_WAIT : playing ? SND_PAUSE : SND_PLAY;
+    go.setAttribute("aria-pressed", playing ? "true" : "false");
+    var what = row.getAttribute("data-what") || "this recording";
+    go.setAttribute("aria-label", (loading ? "Loading " : playing ? "Pause " : "Play ") + what);
+  }
+  function sndAt(row, at, dur) {
+    if (!row) return;
+    var time = row.querySelector(".pop-snd-time"), bar = row.querySelector(".pop-snd-bar");
+    var part = dur > 0 ? Math.max(0, Math.min(1, at / dur)) : 0;
+    if (time) time.textContent = dur > 0 ? sndClock(at) + " / " + sndClock(dur) : (at > 0 ? sndClock(at) : "");
+    if (!bar) return;
+    var fill = bar.querySelector("i");
+    if (fill) fill.style.width = (part * 100).toFixed(1) + "%";
+    bar.setAttribute("aria-valuenow", String(Math.round(part * 100)));
+    bar.setAttribute("aria-valuetext", dur > 0 ? sndClock(at) + " of " + sndClock(dur) : "Not started");
+  }
+  /* A recording that will not play says so on its own row, in plain words, and
+     leaves every other row on the card usable. */
+  function sndFailed(row) {
+    if (!row) return;
+    if (SND.row === row) { SND.el = null; SND.row = null; }
+    row.classList.add("bad");
+    sndState(row, "idle");
+    var go = row.querySelector(".pop-snd-go");
+    if (go) { go.disabled = true; go.setAttribute("aria-label", "This recording could not be played"); }
+    var name = row.querySelector(".pop-snd-name");
+    if (name) name.textContent = "This recording could not be played";
+    var time = row.querySelector(".pop-snd-time");
+    if (time) time.textContent = "";
+    var bar = row.querySelector(".pop-snd-bar");
+    if (bar) bar.remove();
+  }
+  /* Stopping lets the recording go, rather than leaving it paused in the
+     browser's hands: four hundred places opened one after another should
+     leave nothing of their sound behind. */
+  function stopSound() {
+    var el = SND.el, row = SND.row;
+    SND.el = null; SND.row = null;
+    if (el) {
+      try { el.pause(); } catch (e) {}
+      try { el.removeAttribute("src"); if (el.load) el.load(); } catch (e) {}
+    }
+    if (row) { sndState(row, "idle"); sndAt(row, 0, row._sndDur || 0); }
+  }
+  function playSound(row) {
+    var url = row && row.getAttribute("data-src");
+    /* Asked again at the moment of pressing, not only when the card was
+       drawn: what is fetched is a link this atlas's own rule calls a
+       recording — https, and a playable type on the URL's path. */
+    if (!url || !hasSoundRules() || !LokaLabelRules.isSoundLink(url)) { sndFailed(row); return; }
+    stopSound();
+    var a;
+    try { a = new Audio(); } catch (e) { sndFailed(row); return; }
+    a.preload = "none";            // nothing travels until play is pressed
+    a.src = url;
+    SND.el = a; SND.row = row;
+    sndState(row, "loading");      // a wait anybody can see (never a dead button)
+    a.addEventListener("loadedmetadata", function () {
+      row._sndDur = a.duration || 0;
+      if (row._sndSeek != null && row._sndDur > 0) { try { a.currentTime = row._sndSeek * row._sndDur; } catch (e) {} }
+      row._sndSeek = null;
+      sndAt(row, a.currentTime || 0, row._sndDur);
+    });
+    a.addEventListener("playing", function () { if (SND.el === a) sndState(row, "playing"); });
+    a.addEventListener("pause", function () { if (SND.el === a && !a.ended) sndState(row, "idle"); });
+    a.addEventListener("ended", function () { if (SND.el === a) { sndState(row, "idle"); sndAt(row, 0, row._sndDur || 0); } });
+    a.addEventListener("timeupdate", function () {
+      // the card has been closed or another place opened: the sound goes with it
+      if (!document.contains(row)) { stopSound(); return; }
+      if (SND.el === a) sndAt(row, a.currentTime || 0, a.duration || row._sndDur || 0);
+    });
+    a.addEventListener("error", function () { sndFailed(row); });
+    var p;
+    try { p = a.play(); } catch (e) { sndFailed(row); return; }
+    if (p && p.catch) p.catch(function () { if (SND.el === a) sndFailed(row); });
+  }
+  function toggleSound(row) {
+    if (!row) return;
+    if (SND.row === row && SND.el) {
+      if (SND.el.paused) { var r = SND.el.play(); if (r && r.catch) r.catch(function () {}); sndState(row, "playing"); }
+      else { SND.el.pause(); sndState(row, "idle"); }
+      return;
+    }
+    playSound(row);
+  }
+  function seekSound(row, part) {
+    part = Math.max(0, Math.min(1, part));
+    if (SND.row === row && SND.el && SND.el.duration > 0) {
+      try { SND.el.currentTime = part * SND.el.duration; } catch (e) {}
+      sndAt(row, part * SND.el.duration, SND.el.duration);
+      return;
+    }
+    row._sndSeek = part;      // not started yet: start it, and land where the finger pointed
+    playSound(row);
+  }
+  /* Wired once for every card there will ever be: a card is built fresh each
+     time a place is opened, so the page listens, not the card. */
+  document.addEventListener("click", function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var all = t.closest(".pop-snd-all");
+    if (all) {
+      var box = all.closest(".pop-sounds");
+      var hidden = box ? box.querySelectorAll(".pop-snd.more") : [];
+      for (var i = 0; i < hidden.length && i < SOUNDS_MAX; i++) hidden[i].classList.remove("more");
+      var left = hidden.length - Math.min(hidden.length, SOUNDS_MAX);
+      if (left > 0) all.textContent = soundsMoreText(left, Number((box && box.getAttribute("data-n")) || 0));
+      else all.remove();
+      return;
+    }
+    var go = t.closest(".pop-snd-go");
+    if (go) { toggleSound(go.closest(".pop-snd")); return; }
+    var bar = t.closest(".pop-snd-bar");
+    if (bar) {
+      var box2 = bar.getBoundingClientRect();
+      if (box2.width) seekSound(bar.closest(".pop-snd"), (e.clientX - box2.left) / box2.width);
+    }
+  });
+  // the line is a real control: arrows move within the recording, space plays it
+  document.addEventListener("keydown", function (e) {
+    var bar = e.target && e.target.closest && e.target.closest(".pop-snd-bar");
+    if (!bar) return;
+    var row = bar.closest(".pop-snd"), dur = (SND.row === row && SND.el && SND.el.duration) || row._sndDur || 0;
+    var at = (SND.row === row && SND.el && SND.el.currentTime) || 0;
+    var step = 5;
+    if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggleSound(row); return; }
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") { if (!dur) return; e.preventDefault(); seekSound(row, (at + step) / dur); return; }
+    if (e.key === "ArrowLeft" || e.key === "ArrowDown") { if (!dur) return; e.preventDefault(); seekSound(row, (at - step) / dur); return; }
+    if (e.key === "Home") { e.preventDefault(); seekSound(row, 0); return; }
+    if (e.key === "End" && dur) { e.preventDefault(); seekSound(row, 0.999); }
+  });
 
   /* The arrows, wired once for every card there will ever be. A popup is built
      fresh each time one is opened, so listening on the page rather than on the
@@ -8341,6 +8633,7 @@
   }
   function closeCard(keepSelection) {
     if (!CARD.open) return;
+    stopSound();   // the card is going: so is the recording it was playing
     var panel = document.getElementById("atlas-panel");
     var body = document.getElementById("sheet-card-body");
     CARD.open = false;

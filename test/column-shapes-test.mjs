@@ -214,7 +214,9 @@ const noWordsSays = (state) => new Function('BENCH', 'LokaLabelRules',
 check('the wizard\'s check line says so in plain words', noWordsSays({ canonical: { rows } }),
   ' These places have no written descriptions, so there will be no story — only questions from their categories.');
 check('and says nothing when there are descriptions, or no rows to ask', [noWordsSays({ canonical: { rows: prose } }), noWordsSays({})], ['', '']);
-check('it follows whatever else the check line says', /return bits\.join\(" "\) \+ noWordsSays\(\);/.test(setup), true);
+// (the sound line, when there is one, follows it in turn — sound-column-test.mjs runs that one)
+check('it follows whatever else the check line says',
+  /return bits\.join\(" "\) \+ noWordsSays\(\) \+ soundSays\(\);/.test(setup), true);
 
 /* ---------- the other atlas: LOKA-shaped, with real prose. Nothing here may change. ---------- */
 console.log('\n  a LOKA-shaped atlas with prose reads exactly as before');

@@ -605,6 +605,8 @@
       h += '<div class="pop-title">' + esc(nameOf(f || { properties: props })) + "</div>";
       h += photoHTML(props);
       if (props.description) h += '<p class="pop-caption">' + esc(api.cellShown(props.description)) + "</p>";
+      // the place's sound recordings, as every other card plays them (atlas.js soundsHTML)
+      if (api.soundsFor) h += api.soundsFor(srcLayer || L, props);
       if (props.address) h += '<p class="ev-addr">' + esc(api.cellShown(props.address)) + "</p>";
       var all = (api.data(X.id) || {}).features || [];
       var no = f ? all.indexOf(f) : -1;
