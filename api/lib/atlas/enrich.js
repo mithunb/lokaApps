@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 const LABELS = createRequire(import.meta.url)(
   path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'atlas', 'label-rules.js'));
 
-const CLASSIFY_BATCH = 40;       // rows per assignment call (prompt-budget bound)
+export const CLASSIFY_BATCH = 40;       // rows per assignment call (prompt-budget bound)
 /* The careful check on answers (checkAnswers): how many answers one call is
    asked to judge, the most it may ever be handed when the reading's allowance
    is short, and how much of a place's line is shown under each. */
@@ -2046,6 +2046,371 @@ export function settledForAnswering(keepQuestions, fields) {
     .filter((q) => q.question && q.kinds.length >= MIN_CATS);
 }
 
+/* The rules a reading applies to the questions a layer has already settled:
+   which columns a question really reads, which of those it must let go, and
+   when it is taken off the map altogether. They live here, apart from the
+   reading, so that a check run outside one (deploy/check-settled-questions.mjs)
+   applies exactly these rules and never a copy of them.
+
+   `plan` is planColumns' own answer for these rows (which columns were read,
+   which were passed over and why); `callJSON` and `models` are the reading's
+   own model caller, used for the one small yes/no call the list rule makes. */
+export function readingRules({ rows, fields, plan, title = '', callJSON = null, models = {} }) {
+  /* What the list rule measured on each question it looked at, and what the
+     small yes/no call said — a record, not a decision. A reading ignores it;
+     a check outside one shows it, so a question whose fate rested on the
+     model can be eyeballed. */
+  const notes = [];
+  const cellAt = (i, c) => {
+    const v = rows[i] && rows[i][c];
+    return v == null ? '' : (Array.isArray(v) ? v.filter((x) => x != null).join('; ') : String(v)).trim();
+  };
+  const saidIn = new Map();
+  const says = (c) => {
+    if (!saidIn.has(c)) {
+      const set = new Set();
+      rows.forEach((_, i) => {
+        const v = cellAt(i, c);
+        if (!v) return;
+        set.add(v.toLowerCase());
+        for (const item of LABELS.listItems(v)) set.add(item.toLowerCase());
+      });
+      saidIn.set(c, set);
+    }
+    return saidIn.get(c);
+  };
+  const delims = new Map();             // column -> the separator its lists use, or null for a column that is not a list
+  const delimOf = (c) => {
+    if (!delims.has(c)) delims.set(c, tagDelimiter(rows.map((_, i) => cellAt(i, c))));
+    return delims.get(c);
+  };
+
+  /* A settled question read from an address is retired here (8 Nov 2026).
+     Questions used to be settled for good — "answered from its own column
+     whether or not that column is asked" — which meant a fixed address rule
+     never took back a question the old rule had let through: Divar Island
+     kept "What region is this place in?" and "What locality is this place
+     in?" from its address column through every later reading. Now a settled
+     question whose columns are all addresses (plan.passed marks them) is
+     taken off the map: not answered, not written, and the column's line on
+     the record says which questions went. One that also read other columns
+     keeps those and gives up the address. A question with no column of its
+     own (read from the whole record) is not touched: nothing says what it
+     read. The result carries `retired` so the server can log it and carry
+     the owner's settings across. */
+  /* …and, from 8 Nov 2026 too, one read only from a people or id column —
+     but only when the column is caught by a STRONG signal (an explicit
+     people name: created_by, *_by, *_user_id, enumerator, respondent,
+     email, phone…; or values mostly emails, phones or UUIDs). A weaker
+     match ("Owner", "tag_id", long numbers) is passed over when questions
+     are looked for, but never takes an existing question off the map. */
+  /* …and, from 28 Nov 2026, one read only from a column that says where a
+     place is (a state, a district: plan.passed marks it `location`), again
+     on a strong signal only.
+
+     A settled question's columns are first brought down to the ones it
+     really reads. A question found in a group of short columns read
+     together used to claim the whole group: "Which state is this place
+     in?" was recorded as read from habitat, state and animal_groups, so
+     the rule above saw two honest columns beside the location and kept the
+     question. When the question's own answers are the values of exactly
+     one of its columns (most of its kinds are written in that column, none
+     in the others), that column is the one it reads. */
+  const addressColumns = new Set(plan.passed.filter((p) => p.address || (p.notRead && p.strong) || (p.location && p.strong)).map((p) => p.column));
+  /* A question may LET GO of a location column it was recorded against
+     even on a weak signal ("district", "city": a sure-sounding name and
+     tidy capitalised values, which a ward of a hospital wears too) — it
+     keeps the columns it really reads and loses nothing. Being taken off
+     the map is the other thing, and that still needs a STRONG signal
+     (addressColumns): known boundary names, or postal codes. */
+  const letGoColumns = new Set(plan.passed.filter((p) => p.address || (p.notRead && p.strong) || p.location).map((p) => p.column));
+  const sizeAsks = /^\s*how many\b|\bhow many (?:different |kinds of |types of )?\w+|\bnumber of\b/i;
+  const countsAColumn = (q) => {
+    for (const c of (q.columns || [])) {
+      const delim = delimOf(c);
+      if (!delim && !LABELS.isNumberColumn(rows.map((_, i) => cellAt(i, c)))) continue;
+      if (sizeAsks.test(q.question)) return c;
+      const sizes = new Map();          // answer -> the sizes of its places
+      q.categories.forEach((k, i) => {
+        const v = cellAt(i, c);
+        if (!k || k === 'other' || !v) return;
+        const size = delim ? v.split(delim).filter((t) => t.trim()).length : Number(v.replace(/[,%\s]/g, ''));
+        if (!Number.isFinite(size)) return;
+        if (!sizes.has(k)) sizes.set(k, []);
+        sizes.get(k).push(size);
+      });
+      if (sizes.size < MIN_CATS) continue;
+      const order = [...sizes.values()].map((a) => { const sorted = a.slice().sort((x, y) => x - y); return { a, mid: sorted[Math.floor(sorted.length / 2)] }; })
+        .sort((x, y) => x.mid - y.mid);
+      if (order.some((o, j) => j && o.mid === order[j - 1].mid)) continue;
+      /* Two things at once. The answers run in the order of the sizes:
+         each place sits between the middle size of the answer below its
+         own and the middle size of the answer above. And the size alone
+         tells the answer: places of one size nearly all have the same
+         one. Either alone can happen by accident; both, nine places in
+         ten, is a count. */
+      let right = 0, total = 0;
+      const bySize = new Map();         // a size -> how many places of that size took each answer
+      order.forEach((o, j) => {
+        const from = j ? order[j - 1].mid : -Infinity;
+        const to = j < order.length - 1 ? order[j + 1].mid : Infinity;
+        for (const size of o.a) {
+          total += 1;
+          if (size >= from && size <= to) right += 1;
+          if (!bySize.has(size)) bySize.set(size, new Map());
+          bySize.get(size).set(j, (bySize.get(size).get(j) || 0) + 1);
+        }
+      });
+      let told = 0;
+      for (const tally of bySize.values()) told += Math.max(...tally.values());
+      if (told / total < COUNTS_ALIKE) continue;
+      if (total >= KIND_FLOOR * MIN_CATS && right / total >= COUNTS_ALIKE) return c;
+    }
+    return null;
+  };
+  const picksFromAList = (q) => {
+    for (const c of (q.columns || [])) {
+      const delim = delimOf(c);
+      if (!delim) continue;
+      const answerOf = new Map();       // an item as written, lower-cased (one or many) -> the answer it is
+      for (const k of q.counts) {
+        answerOf.set(k.name.toLowerCase(), k.name);
+        answerOf.set(String(LABELS.singular(k.name)).toLowerCase(), k.name);
+      }
+      const asItems = new Set();
+      let answered = 0, several = 0;
+      q.categories.forEach((k, i) => {
+        if (!k || k === 'other') return;
+        answered += 1;
+        const mine = new Set();
+        for (const part of cellAt(i, c).split(delim)) {
+          const item = part.trim().toLowerCase();
+          const a = answerOf.get(item) || answerOf.get(String(LABELS.singular(item)).toLowerCase());
+          if (a) { mine.add(a); asItems.add(a); }
+        }
+        if (mine.size > 1) several += 1;
+      });
+      if (asItems.size >= MIN_CATS && asItems.size >= q.counts.length * OWN_VALUES && several >= answered * LIST_SEVERAL) {
+        return { column: c, several, answered };
+      }
+    }
+    return null;
+  };
+  /* Do these answers SORT a list column, or only sample it? (LIST_COVERED
+     and the note beside it.) Measured on the list's own things: which of
+     them fall under which answer, from two kinds of evidence the reading
+     already has — the words an answer cited on a place (so "Raorchestes
+     chalazodes" on a place answered "Raorchestes frog" puts that species
+     under that answer), and the answer's own name sharing a word with a
+     thing ("Water" over "water-crossing"). Nothing here reads a column's
+     name or an atlas's slug.
+
+     A question that reads ANY column which is not a list — a description, a
+     comment, a plain word column — is none of this rule's business and is
+     returned null at once: reading prose is real reading, whatever the
+     answers happen to look like beside a list. */
+  const listLeftOut = (q, categories) => {
+    const cols = (q.columns || []).filter(Boolean);
+    if (!cols.length || !cols.every((c) => Boolean(delimOf(c)))) return null;
+    const named = ((q.counts && q.counts.length ? q.counts : (q.kinds || [])).map((k) => k && k.name) || [])
+      .filter((n) => n && !LABELS.isLeftoverName(n));
+    if (!named.length) return null;
+    const thingsAt = (i) => {
+      const out = [];
+      for (const c of cols) {
+        const d = delimOf(c);
+        for (const part of String(cellAt(i, c) || '').split(d)) {
+          const t = part.trim().toLowerCase();
+          if (t && out.indexOf(t) < 0) out.push(t);
+        }
+      }
+      return out;
+    };
+    const holders = new Map();        // a thing -> the places that hold it
+    const mine = [];                  // a place -> its things
+    let filled = 0;
+    rows.forEach((_, i) => {
+      const things = thingsAt(i);
+      mine[i] = things;
+      if (!things.length) return;
+      filled += 1;
+      things.forEach((t) => { if (!holders.has(t)) holders.set(t, []); holders.get(t).push(i); });
+    });
+    if (!filled) return null;
+    // a thing held by three places or more; a one-off is nobody's loss
+    const common = new Set([...holders.entries()].filter(([, who]) => who.length >= KIND_FLOOR).map(([t]) => t));
+    const answered = (i) => {
+      const k = categories[i];
+      return Boolean(k) && k !== 'other' && !LABELS.isLeftoverName(k);
+    };
+    const out = [];                   // the places left out that could have been spoken for
+    rows.forEach((_, i) => {
+      if (!mine[i].length || answered(i)) return;
+      if (mine[i].some((t) => common.has(t))) out.push(i);
+    });
+    const left = out.length / filled;
+    /* How many more answers it would take: the commonest thing among the
+       still-left places, then the next, until few enough are left. */
+    let need = 0;
+    const still = new Set(out), taken = new Set();
+    while (still.size / filled > LEFT_TARGET && need < NEED_CAP) {
+      let best = '', most = 0;
+      for (const t of common) {
+        if (taken.has(t)) continue;
+        let n = 0;
+        for (const i of holders.get(t)) if (still.has(i)) n += 1;
+        if (n > most) { most = n; best = t; }
+      }
+      if (!best) break;
+      taken.add(best);
+      for (const i of holders.get(best)) still.delete(i);
+      need += 1;
+    }
+    // the commonest things the left-out places hold: the owner's line, the re-ask, and the small call
+    const tally = new Map();
+    for (const i of out) for (const t of mine[i]) if (common.has(t)) tally.set(t, (tally.get(t) || 0) + 1);
+    const things = [...tally.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12)
+      .map(([thing, places]) => ({ thing, places }));
+    return { left, leftCount: out.length, filled, need, room: Math.max(0, MAX_CATS - named.length), named, things };
+  };
+  /* The words for the owner, when the counting has failed and the small
+     call has said these are things the question is about. */
+  const leftOutWhy = (m) => 'its answers left ' + m.leftCount + ' of the ' + m.filled +
+    ' places that hold a list with no answer, and it would take about ' + m.need +
+    ' more answer' + (m.need === 1 ? '' : 's') + ' to reach them; a key holds ' + MAX_CATS +
+    '. The list is shown as tags instead';
+  /* Counting, then — only if counting fails — one small yes/no call.
+     Answers { fails, about, why, m } ; `about` is false whenever the call
+     could not be made or could not be understood, so nothing is ever
+     dropped or retired on a check that did not happen. */
+  const listVerdict = async (q, categories, settled) => {
+    const m = listLeftOut(q, categories);
+    if (!m) return null;
+    const fails = settled ? (m.left >= LEFT_SETTLED && m.need > m.room) : (m.left > LEFT_FRESH);
+    if (!fails || !m.things.length) {
+      notes.push({ question: q.question, measured: m, fails: false, asked: false, about: false });
+      return { fails: false, about: false, m };
+    }
+    console.log('[atlas] "' + q.question + '" — ' + m.leftCount + ' of the ' + m.filled +
+      ' places with a list have no answer though they hold a thing three places share;' +
+      ' about ' + m.need + ' more answers would reach them, and the key has room for ' + m.room);
+    const about = await askIfAbout({
+      question: q.question, answers: m.named, things: m.things, title,
+      callJSON, model: models.flashLite || models.flash,
+    });
+    // kept for a check run outside a reading: what was counted, and what the small call said
+    notes.push({ question: q.question, measured: m, fails: true, asked: true, about });
+    return { fails: true, about, m, why: leftOutWhy(m) };
+  };
+  // free text: four words or more a place, and not a list
+  const proseOf = new Map();
+  const isProse = (c) => {
+    if (!proseOf.has(c)) {
+      let filled = 0, words = 0;
+      rows.forEach((_, i) => { const v = cellAt(i, c); if (v) { filled += 1; words += v.split(/\s+/).length; } });
+      proseOf.set(c, !delimOf(c) && filled > 0 && words / filled >= TEXT_WORDS);
+    }
+    return proseOf.get(c);
+  };
+  const isNumbers = (c) => LABELS.isNumberColumn(rows.map((_, i) => cellAt(i, c)));
+  // what the places already wear under a settled question (its own column on the rows), when the rows carry it
+  const storedAnswers = (q) => {
+    if (!q.col || !rows.some((r) => r && r[q.col] != null && String(r[q.col]).trim())) return null;
+    return rows.map((r) => String((r && r[q.col]) || '').trim());
+  };
+  const offTheMap = async (q) => {
+    if (!q.columns.length) return '';
+    const stored = storedAnswers(q);
+    if (q.columns.every((c) => Boolean(delimOf(c)) || isNumbers(c))) {
+      if (q.columns.every(isNumbers)) return 'a number is counted, not read';
+      const follows = stored ? countsAColumn({ question: '', columns: q.columns, categories: stored }) : null;
+      if (follows || (!stored && sizeAsks.test(q.question))) return 'it only counts what the column holds — a count is worked out, not read';
+    }
+    if (q.columns.every((c) => Boolean(delimOf(c)))) {
+      const named = q.kinds.filter((k) => !LABELS.isLeftoverName(k.name));
+      const lower = new Map(named.map((k) => [k.name.toLowerCase(), k.name]));
+      // each place wears its stored answer; where the rows no longer carry it, the first of the answers its list holds
+      const categories = stored || rows.map((_, i) => {
+        for (const c of q.columns) for (const part of cellAt(i, c).split(delimOf(c))) { const a = lower.get(part.trim().toLowerCase()); if (a) return a; }
+        return '';
+      });
+      const picks = picksFromAList({ columns: q.columns, counts: named.map((k) => ({ name: k.name })), categories });
+      if (picks) return 'each answer is one item of the list, and ' + picks.several + ' of the ' + picks.answered + ' places it answered hold more than one of them — the list is shown as tags instead';
+      /* A settled question that leaves a third of the sortable places with
+         no answer, and could not reach them with any number of answers the
+         key could hold — and whose left-out places hold things this very
+         question is about (the small call). It works with no stored _why:
+         nothing here reads the cited words. */
+      const verdict = await listVerdict({ question: q.question, columns: q.columns, counts: named.map((k) => ({ name: k.name })) },
+        categories, true);
+      if (verdict && verdict.fails && verdict.about) return verdict.why;
+    }
+    return '';
+  };
+/* The whole of what a reading does to settled questions before it answers
+   them: narrow each one to the column it really reads, then retire the ones
+   the rules refuse. Returns the retired ones (with the owner's reason line
+   where there is one) and the ones still asked, their columns as the
+   reading leaves them. */
+const retireSettled = async (keepQuestions) => {
+    const retired = [];
+    /* A settled question read from a number column keeps that column here:
+       the reader's own list leaves numbers out now (wordColumns), and a
+       question whose column has "gone" would fall back to the whole record
+       and never be seen for what it is. */
+    const numberColumns = [...new Set((keepQuestions || []).flatMap((q) => (Array.isArray(q && q.columns) ? q.columns : []).map(String)))]
+      .filter((c) => !fields.includes(c) && rows.some((r) => r && r[c] != null) && isNumbers(c));
+    const settledNow = settledForAnswering(keepQuestions, fields.concat(numberColumns));
+    for (const q of settledNow) {
+      /* Never when one of its columns is free text: a question read from
+         descriptions is real reading, whichever other column its answers
+         happen to match, and must not be brought down onto a column that
+         could then retire it. And when the places still wear its answers,
+         those answers must BE that column's values (eight places in ten),
+         not merely share names with them. */
+      if (q.columns.length < 2 || q.columns.some(isProse)) continue;
+      const named = q.kinds.filter((k) => !LABELS.isLeftoverName(k.name));
+      const held = q.columns.map((c) => named.filter((k) => says(c).has(k.name.toLowerCase())).length);
+      const most = Math.max(...held), at = held.indexOf(most);
+      if (!(most >= MIN_CATS && most >= named.length * OWN_VALUES && held.every((h, k) => k === at || h === 0))) continue;
+      const stored = storedAnswers(q);
+      if (stored) {
+        let both = 0, same = 0;
+        stored.forEach((a, i) => {
+          const v = cellAt(i, q.columns[at]).toLowerCase();
+          if (!a || !v || LABELS.isLeftoverName(a)) return;
+          both += 1;
+          if (v === a.toLowerCase() || LABELS.listItems(v).includes(a.toLowerCase())) same += 1;
+        });
+        if (!both || same / both < SAME_QUESTION) continue;
+      }
+      q.columns = [q.columns[at]];
+      q.column = q.columns[0];
+    }
+    const askedBefore = [];
+    for (const q of settledNow) {
+      const why = await offTheMap(q);
+      if (why) { retired.push({ question: q.question, columns: q.columns.slice(), col: q.col || '', why }); continue; }
+      if (!q.columns.length || !q.columns.some((c) => letGoColumns.has(c))) { askedBefore.push(q); continue; }
+      const rest = q.columns.filter((c) => !letGoColumns.has(c));
+      if (!rest.length) {
+        // nothing else left to read: off the map only on a strong signal, otherwise it stays as it was
+        if (!q.columns.some((c) => addressColumns.has(c))) { askedBefore.push(q); continue; }
+        retired.push({ question: q.question, columns: q.columns.slice(), col: q.col || '' });
+        continue;
+      }
+      q.gaveUp = q.columns.filter((c) => letGoColumns.has(c));
+      q.columns = rest;
+      q.column = rest.join(' + ');
+      askedBefore.push(q);
+    }
+    return { retired, askedBefore, settledNow };
+  };
+  return { cellAt, says, delimOf, addressColumns, letGoColumns, countsAColumn,
+    picksFromAList, listLeftOut, leftOutWhy, listVerdict, isProse, isNumbers,
+    storedAnswers, offTheMap, retireSettled, notes };
+}
+
 export async function enrichRows(opts) {
   const { rows, title = '', seedSet, callJSON, models = {} } = opts;
   /* People and id columns are not read at all — not in the whole-record
@@ -2105,352 +2470,12 @@ export async function enrichRows(opts) {
     const plan = planColumns(rows, fields, { nameCol: opts.nameCol || '', budget: opts.callBudget || 24, batches,
       places: opts.placeNames || null });
     // a place's cell as written, and what a column says anywhere (whole cells and the items of its lists), lower-cased
-    const cellAt = (i, c) => {
-      const v = rows[i] && rows[i][c];
-      return v == null ? '' : (Array.isArray(v) ? v.filter((x) => x != null).join('; ') : String(v)).trim();
-    };
-    const saidIn = new Map();
-    const says = (c) => {
-      if (!saidIn.has(c)) {
-        const set = new Set();
-        rows.forEach((_, i) => {
-          const v = cellAt(i, c);
-          if (!v) return;
-          set.add(v.toLowerCase());
-          for (const item of LABELS.listItems(v)) set.add(item.toLowerCase());
-        });
-        saidIn.set(c, set);
-      }
-      return saidIn.get(c);
-    };
-    const delims = new Map();             // column -> the separator its lists use, or null for a column that is not a list
-    const delimOf = (c) => {
-      if (!delims.has(c)) delims.set(c, tagDelimiter(rows.map((_, i) => cellAt(i, c))));
-      return delims.get(c);
-    };
-
-    /* A settled question read from an address is retired here (8 Nov 2026).
-       Questions used to be settled for good — "answered from its own column
-       whether or not that column is asked" — which meant a fixed address rule
-       never took back a question the old rule had let through: Divar Island
-       kept "What region is this place in?" and "What locality is this place
-       in?" from its address column through every later reading. Now a settled
-       question whose columns are all addresses (plan.passed marks them) is
-       taken off the map: not answered, not written, and the column's line on
-       the record says which questions went. One that also read other columns
-       keeps those and gives up the address. A question with no column of its
-       own (read from the whole record) is not touched: nothing says what it
-       read. The result carries `retired` so the server can log it and carry
-       the owner's settings across. */
-    /* …and, from 8 Nov 2026 too, one read only from a people or id column —
-       but only when the column is caught by a STRONG signal (an explicit
-       people name: created_by, *_by, *_user_id, enumerator, respondent,
-       email, phone…; or values mostly emails, phones or UUIDs). A weaker
-       match ("Owner", "tag_id", long numbers) is passed over when questions
-       are looked for, but never takes an existing question off the map. */
-    /* …and, from 28 Nov 2026, one read only from a column that says where a
-       place is (a state, a district: plan.passed marks it `location`), again
-       on a strong signal only.
-
-       A settled question's columns are first brought down to the ones it
-       really reads. A question found in a group of short columns read
-       together used to claim the whole group: "Which state is this place
-       in?" was recorded as read from habitat, state and animal_groups, so
-       the rule above saw two honest columns beside the location and kept the
-       question. When the question's own answers are the values of exactly
-       one of its columns (most of its kinds are written in that column, none
-       in the others), that column is the one it reads. */
-    const addressColumns = new Set(plan.passed.filter((p) => p.address || (p.notRead && p.strong) || (p.location && p.strong)).map((p) => p.column));
-    /* A question may LET GO of a location column it was recorded against
-       even on a weak signal ("district", "city": a sure-sounding name and
-       tidy capitalised values, which a ward of a hospital wears too) — it
-       keeps the columns it really reads and loses nothing. Being taken off
-       the map is the other thing, and that still needs a STRONG signal
-       (addressColumns): known boundary names, or postal codes. */
-    const letGoColumns = new Set(plan.passed.filter((p) => p.address || (p.notRead && p.strong) || p.location).map((p) => p.column));
-    const sizeAsks = /^\s*how many\b|\bhow many (?:different |kinds of |types of )?\w+|\bnumber of\b/i;
-    const countsAColumn = (q) => {
-      for (const c of (q.columns || [])) {
-        const delim = delimOf(c);
-        if (!delim && !LABELS.isNumberColumn(rows.map((_, i) => cellAt(i, c)))) continue;
-        if (sizeAsks.test(q.question)) return c;
-        const sizes = new Map();          // answer -> the sizes of its places
-        q.categories.forEach((k, i) => {
-          const v = cellAt(i, c);
-          if (!k || k === 'other' || !v) return;
-          const size = delim ? v.split(delim).filter((t) => t.trim()).length : Number(v.replace(/[,%\s]/g, ''));
-          if (!Number.isFinite(size)) return;
-          if (!sizes.has(k)) sizes.set(k, []);
-          sizes.get(k).push(size);
-        });
-        if (sizes.size < MIN_CATS) continue;
-        const order = [...sizes.values()].map((a) => { const sorted = a.slice().sort((x, y) => x - y); return { a, mid: sorted[Math.floor(sorted.length / 2)] }; })
-          .sort((x, y) => x.mid - y.mid);
-        if (order.some((o, j) => j && o.mid === order[j - 1].mid)) continue;
-        /* Two things at once. The answers run in the order of the sizes:
-           each place sits between the middle size of the answer below its
-           own and the middle size of the answer above. And the size alone
-           tells the answer: places of one size nearly all have the same
-           one. Either alone can happen by accident; both, nine places in
-           ten, is a count. */
-        let right = 0, total = 0;
-        const bySize = new Map();         // a size -> how many places of that size took each answer
-        order.forEach((o, j) => {
-          const from = j ? order[j - 1].mid : -Infinity;
-          const to = j < order.length - 1 ? order[j + 1].mid : Infinity;
-          for (const size of o.a) {
-            total += 1;
-            if (size >= from && size <= to) right += 1;
-            if (!bySize.has(size)) bySize.set(size, new Map());
-            bySize.get(size).set(j, (bySize.get(size).get(j) || 0) + 1);
-          }
-        });
-        let told = 0;
-        for (const tally of bySize.values()) told += Math.max(...tally.values());
-        if (told / total < COUNTS_ALIKE) continue;
-        if (total >= KIND_FLOOR * MIN_CATS && right / total >= COUNTS_ALIKE) return c;
-      }
-      return null;
-    };
-    const picksFromAList = (q) => {
-      for (const c of (q.columns || [])) {
-        const delim = delimOf(c);
-        if (!delim) continue;
-        const answerOf = new Map();       // an item as written, lower-cased (one or many) -> the answer it is
-        for (const k of q.counts) {
-          answerOf.set(k.name.toLowerCase(), k.name);
-          answerOf.set(String(LABELS.singular(k.name)).toLowerCase(), k.name);
-        }
-        const asItems = new Set();
-        let answered = 0, several = 0;
-        q.categories.forEach((k, i) => {
-          if (!k || k === 'other') return;
-          answered += 1;
-          const mine = new Set();
-          for (const part of cellAt(i, c).split(delim)) {
-            const item = part.trim().toLowerCase();
-            const a = answerOf.get(item) || answerOf.get(String(LABELS.singular(item)).toLowerCase());
-            if (a) { mine.add(a); asItems.add(a); }
-          }
-          if (mine.size > 1) several += 1;
-        });
-        if (asItems.size >= MIN_CATS && asItems.size >= q.counts.length * OWN_VALUES && several >= answered * LIST_SEVERAL) {
-          return { column: c, several, answered };
-        }
-      }
-      return null;
-    };
-    /* Do these answers SORT a list column, or only sample it? (LIST_COVERED
-       and the note beside it.) Measured on the list's own things: which of
-       them fall under which answer, from two kinds of evidence the reading
-       already has — the words an answer cited on a place (so "Raorchestes
-       chalazodes" on a place answered "Raorchestes frog" puts that species
-       under that answer), and the answer's own name sharing a word with a
-       thing ("Water" over "water-crossing"). Nothing here reads a column's
-       name or an atlas's slug.
-
-       A question that reads ANY column which is not a list — a description, a
-       comment, a plain word column — is none of this rule's business and is
-       returned null at once: reading prose is real reading, whatever the
-       answers happen to look like beside a list. */
-    const listLeftOut = (q, categories) => {
-      const cols = (q.columns || []).filter(Boolean);
-      if (!cols.length || !cols.every((c) => Boolean(delimOf(c)))) return null;
-      const named = ((q.counts && q.counts.length ? q.counts : (q.kinds || [])).map((k) => k && k.name) || [])
-        .filter((n) => n && !LABELS.isLeftoverName(n));
-      if (!named.length) return null;
-      const thingsAt = (i) => {
-        const out = [];
-        for (const c of cols) {
-          const d = delimOf(c);
-          for (const part of String(cellAt(i, c) || '').split(d)) {
-            const t = part.trim().toLowerCase();
-            if (t && out.indexOf(t) < 0) out.push(t);
-          }
-        }
-        return out;
-      };
-      const holders = new Map();        // a thing -> the places that hold it
-      const mine = [];                  // a place -> its things
-      let filled = 0;
-      rows.forEach((_, i) => {
-        const things = thingsAt(i);
-        mine[i] = things;
-        if (!things.length) return;
-        filled += 1;
-        things.forEach((t) => { if (!holders.has(t)) holders.set(t, []); holders.get(t).push(i); });
-      });
-      if (!filled) return null;
-      // a thing held by three places or more; a one-off is nobody's loss
-      const common = new Set([...holders.entries()].filter(([, who]) => who.length >= KIND_FLOOR).map(([t]) => t));
-      const answered = (i) => {
-        const k = categories[i];
-        return Boolean(k) && k !== 'other' && !LABELS.isLeftoverName(k);
-      };
-      const out = [];                   // the places left out that could have been spoken for
-      rows.forEach((_, i) => {
-        if (!mine[i].length || answered(i)) return;
-        if (mine[i].some((t) => common.has(t))) out.push(i);
-      });
-      const left = out.length / filled;
-      /* How many more answers it would take: the commonest thing among the
-         still-left places, then the next, until few enough are left. */
-      let need = 0;
-      const still = new Set(out), taken = new Set();
-      while (still.size / filled > LEFT_TARGET && need < NEED_CAP) {
-        let best = '', most = 0;
-        for (const t of common) {
-          if (taken.has(t)) continue;
-          let n = 0;
-          for (const i of holders.get(t)) if (still.has(i)) n += 1;
-          if (n > most) { most = n; best = t; }
-        }
-        if (!best) break;
-        taken.add(best);
-        for (const i of holders.get(best)) still.delete(i);
-        need += 1;
-      }
-      // the commonest things the left-out places hold: the owner's line, the re-ask, and the small call
-      const tally = new Map();
-      for (const i of out) for (const t of mine[i]) if (common.has(t)) tally.set(t, (tally.get(t) || 0) + 1);
-      const things = [...tally.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12)
-        .map(([thing, places]) => ({ thing, places }));
-      return { left, leftCount: out.length, filled, need, room: Math.max(0, MAX_CATS - named.length), named, things };
-    };
-    /* The words for the owner, when the counting has failed and the small
-       call has said these are things the question is about. */
-    const leftOutWhy = (m) => 'its answers left ' + m.leftCount + ' of the ' + m.filled +
-      ' places that hold a list with no answer, and it would take about ' + m.need +
-      ' more answer' + (m.need === 1 ? '' : 's') + ' to reach them; a key holds ' + MAX_CATS +
-      '. The list is shown as tags instead';
-    /* Counting, then — only if counting fails — one small yes/no call.
-       Answers { fails, about, why, m } ; `about` is false whenever the call
-       could not be made or could not be understood, so nothing is ever
-       dropped or retired on a check that did not happen. */
-    const listVerdict = async (q, categories, settled) => {
-      const m = listLeftOut(q, categories);
-      if (!m) return null;
-      const fails = settled ? (m.left >= LEFT_SETTLED && m.need > m.room) : (m.left > LEFT_FRESH);
-      if (!fails || !m.things.length) return { fails: false, about: false, m };
-      console.log('[atlas] "' + q.question + '" — ' + m.leftCount + ' of the ' + m.filled +
-        ' places with a list have no answer though they hold a thing three places share;' +
-        ' about ' + m.need + ' more answers would reach them, and the key has room for ' + m.room);
-      const about = await askIfAbout({
-        question: q.question, answers: m.named, things: m.things, title,
-        callJSON, model: models.flashLite || models.flash,
-      });
-      return { fails: true, about, m, why: leftOutWhy(m) };
-    };
-    // free text: four words or more a place, and not a list
-    const proseOf = new Map();
-    const isProse = (c) => {
-      if (!proseOf.has(c)) {
-        let filled = 0, words = 0;
-        rows.forEach((_, i) => { const v = cellAt(i, c); if (v) { filled += 1; words += v.split(/\s+/).length; } });
-        proseOf.set(c, !delimOf(c) && filled > 0 && words / filled >= TEXT_WORDS);
-      }
-      return proseOf.get(c);
-    };
-    const isNumbers = (c) => LABELS.isNumberColumn(rows.map((_, i) => cellAt(i, c)));
-    // what the places already wear under a settled question (its own column on the rows), when the rows carry it
-    const storedAnswers = (q) => {
-      if (!q.col || !rows.some((r) => r && r[q.col] != null && String(r[q.col]).trim())) return null;
-      return rows.map((r) => String((r && r[q.col]) || '').trim());
-    };
-    const retired = [];
-    /* A settled question read from a number column keeps that column here:
-       the reader's own list leaves numbers out now (wordColumns), and a
-       question whose column has "gone" would fall back to the whole record
-       and never be seen for what it is. */
-    const numberColumns = [...new Set((opts.keepQuestions || []).flatMap((q) => (Array.isArray(q && q.columns) ? q.columns : []).map(String)))]
-      .filter((c) => !fields.includes(c) && rows.some((r) => r && r[c] != null) && isNumbers(c));
-    const settledNow = settledForAnswering(opts.keepQuestions, fields.concat(numberColumns));
-    for (const q of settledNow) {
-      /* Never when one of its columns is free text: a question read from
-         descriptions is real reading, whichever other column its answers
-         happen to match, and must not be brought down onto a column that
-         could then retire it. And when the places still wear its answers,
-         those answers must BE that column's values (eight places in ten),
-         not merely share names with them. */
-      if (q.columns.length < 2 || q.columns.some(isProse)) continue;
-      const named = q.kinds.filter((k) => !LABELS.isLeftoverName(k.name));
-      const held = q.columns.map((c) => named.filter((k) => says(c).has(k.name.toLowerCase())).length);
-      const most = Math.max(...held), at = held.indexOf(most);
-      if (!(most >= MIN_CATS && most >= named.length * OWN_VALUES && held.every((h, k) => k === at || h === 0))) continue;
-      const stored = storedAnswers(q);
-      if (stored) {
-        let both = 0, same = 0;
-        stored.forEach((a, i) => {
-          const v = cellAt(i, q.columns[at]).toLowerCase();
-          if (!a || !v || LABELS.isLeftoverName(a)) return;
-          both += 1;
-          if (v === a.toLowerCase() || LABELS.listItems(v).includes(a.toLowerCase())) same += 1;
-        });
-        if (!both || same / both < SAME_QUESTION) continue;
-      }
-      q.columns = [q.columns[at]];
-      q.column = q.columns[0];
-    }
-    /* …and, from 28 Nov 2026 (Mithun: "Retire them too"), two more, each on
-       what the cells hold and never on a name or a wording alone:
-
-       ONE ITEM OF A LIST — every column it reads is a list, most of its
-       answers are items of that list, and three places in ten that hold one
-       of them hold several. A grouping question (new names over a list's
-       items — LOKA's labels read as "What is there to use?") is not this.
-
-       A COUNT — every column it reads is a list or a number column, and the
-       answers the places wear follow the size (countsAColumn); where the
-       rows no longer carry the answers, the question must also ask "how
-       many". A question read only from number columns is a count by what it
-       reads. "How many families live here?" read from descriptions is
-       reading, and stays. */
-    const offTheMap = async (q) => {
-      if (!q.columns.length) return '';
-      const stored = storedAnswers(q);
-      if (q.columns.every((c) => Boolean(delimOf(c)) || isNumbers(c))) {
-        if (q.columns.every(isNumbers)) return 'a number is counted, not read';
-        const follows = stored ? countsAColumn({ question: '', columns: q.columns, categories: stored }) : null;
-        if (follows || (!stored && sizeAsks.test(q.question))) return 'it only counts what the column holds — a count is worked out, not read';
-      }
-      if (q.columns.every((c) => Boolean(delimOf(c)))) {
-        const named = q.kinds.filter((k) => !LABELS.isLeftoverName(k.name));
-        const lower = new Map(named.map((k) => [k.name.toLowerCase(), k.name]));
-        // each place wears its stored answer; where the rows no longer carry it, the first of the answers its list holds
-        const categories = stored || rows.map((_, i) => {
-          for (const c of q.columns) for (const part of cellAt(i, c).split(delimOf(c))) { const a = lower.get(part.trim().toLowerCase()); if (a) return a; }
-          return '';
-        });
-        const picks = picksFromAList({ columns: q.columns, counts: named.map((k) => ({ name: k.name })), categories });
-        if (picks) return 'each answer is one item of the list, and ' + picks.several + ' of the ' + picks.answered + ' places it answered hold more than one of them — the list is shown as tags instead';
-        /* A settled question that leaves a third of the sortable places with
-           no answer, and could not reach them with any number of answers the
-           key could hold — and whose left-out places hold things this very
-           question is about (the small call). It works with no stored _why:
-           nothing here reads the cited words. */
-        const verdict = await listVerdict({ question: q.question, columns: q.columns, counts: named.map((k) => ({ name: k.name })) },
-          categories, true);
-        if (verdict && verdict.fails && verdict.about) return verdict.why;
-      }
-      return '';
-    };
-    const askedBefore = [];
-    for (const q of settledNow) {
-      const why = await offTheMap(q);
-      if (why) { retired.push({ question: q.question, columns: q.columns.slice(), col: q.col || '', why }); continue; }
-      if (!q.columns.length || !q.columns.some((c) => letGoColumns.has(c))) { askedBefore.push(q); continue; }
-      const rest = q.columns.filter((c) => !letGoColumns.has(c));
-      if (!rest.length) {
-        // nothing else left to read: off the map only on a strong signal, otherwise it stays as it was
-        if (!q.columns.some((c) => addressColumns.has(c))) { askedBefore.push(q); continue; }
-        retired.push({ question: q.question, columns: q.columns.slice(), col: q.col || '' });
-        continue;
-      }
-      q.gaveUp = q.columns.filter((c) => letGoColumns.has(c));
-      q.columns = rest;
-      q.column = rest.join(' + ');
-      askedBefore.push(q);
-    }
+    /* The settled questions, put through the reading's own rules (readingRules
+       above): narrowed to the columns they really read, and the ones the rules
+       refuse taken off the map. */
+    const rules = readingRules({ rows, fields, plan, title, callJSON, models });
+    const { cellAt, delimOf, countsAColumn, picksFromAList, listVerdict, isProse } = rules;
+    const { retired, askedBefore } = await rules.retireSettled(opts.keepQuestions);
     // a layer that had settled questions reads as one that has them, even when every one was retired
     const hadSettled = askedBefore.length + retired.length > 0;
     for (const g of plan.groups) {

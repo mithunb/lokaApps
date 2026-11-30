@@ -84,11 +84,15 @@ check('an unknown shape is passed through', trimGeometry({ type: 'Circle', r: 1.
 
 console.log('\n  the upload path uses it');
 const src = fs.readFileSync(ROOT + '/api/lib/atlas/imports.js', 'utf8');
+// the writing itself is overlay.js, which imports.js commitLayer hands to
+const overlaySrc = fs.readFileSync(ROOT + '/api/lib/atlas/overlay.js', 'utf8');
 check('the commit writes a trimmed layer',
-  /JSON\.stringify\(trimFeatureCollection\(geojson\)\)/.test(src.slice(src.indexOf('export function commitLayer'), src.indexOf('export function dropSearchIndex'))), true);
+  /JSON\.stringify\(trimFeatureCollection\(geojson\)\)/.test(overlaySrc.slice(overlaySrc.indexOf('export function putLayer'))), true);
+check('and the commit is that writer, not a second one',
+  /overlay\.putLayer\(/.test(src.slice(src.indexOf('export function commitLayer'), src.indexOf('export function dropSearchIndex'))), true);
 check('the preview writes a trimmed layer too',
   /JSON\.stringify\(trimFeatureCollection\(geojson\)\)/.test(src.slice(src.indexOf('export function writeDraft'), src.indexOf('export function commitLayer'))), true);
-check('no layer geojson is written untrimmed', /JSON\.stringify\(geojson\)/.test(src), false);
+check('no layer geojson is written untrimmed', /JSON\.stringify\(geojson\)/.test(src + overlaySrc), false);
 
 console.log('\n  the one-off trim of files already committed');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'coord-trim-'));

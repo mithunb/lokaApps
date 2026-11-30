@@ -155,7 +155,8 @@ check('the router puts answers back for the same version instead of reading',
   /if \(had\.state === 'done'\) \{\n\s*QUESTIONS\.offer\(\{ dataset, layerId, sig, restore: true \}\);/.test(server), true);
 check('putting answers back asks no model', /async function restoreAnswers[\s\S]{0,1500}?\n\}/.exec(server)[0].includes('runReading'), false);
 check('a changed version is asked the questions it was last asked',
-  /keep: keptQuestions\(QUESTIONS\.loadAnswers\(dataset, layerId\)\)/.test(server) &&
+  // …minus any it has since taken off the map (retiredOn: a retired question never comes back from the copy)
+  /keep: keptQuestions\(QUESTIONS\.loadAnswers\(dataset, layerId\), retiredOn\(dataset, layerId\)\)/.test(server) &&
   /const asked = afresh \? \[\] : \(settled\.length \? settled : \(opts\.keep \|\| \[\]\)\);/.test(server), true);
 
 console.log('\n  never the operator\'s own atlas');

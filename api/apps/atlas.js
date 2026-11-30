@@ -19,7 +19,8 @@ import { sendMail } from '../lib/mailer.js';
 import { layout as emailLayout, paragraphsFromLines } from '../lib/atlas/email-layout.js';
 import { noteTrouble, noteOk, setTroubleNotifier, openTroubles } from '../lib/atlas/trouble.js';
 import * as owed from '../lib/atlas/owed.js';
-import { queue as QUESTIONS, createQueue, fileSignatureOf, sameFile, NEVER_READ, payerOf } from '../lib/atlas/questions-queue.js';
+import { queue as QUESTIONS, createQueue, fileSignatureOf, sameFile, NEVER_READ, payerOf,
+  withoutRetired } from '../lib/atlas/questions-queue.js';
 import * as shortLabels from '../lib/atlas/short-labels.js';
 import * as keyNouns from '../lib/atlas/key-nouns.js';
 import * as buttonNames from '../lib/atlas/button-names.js';
@@ -3565,6 +3566,8 @@ import { hasDevanagari, skeleton } from '../lib/devanagari.js';
 import { PALETTES, PALETTE_ALIASES, MARKER_COLORS, buildFragment, sanitizeFeatures, justTheLinks,
   wholeCell } from '../lib/fragment.js';
 import * as imports from '../lib/atlas/imports.js';
+// the overlay writer, and the fingerprint a layer's places carry (contentHash)
+import * as overlay from '../lib/atlas/overlay.js';
 import * as enrich from '../lib/atlas/enrich.js';
 import { geocodeOne, markCollisions } from '../lib/atlas/geocode.js';
 
@@ -5939,8 +5942,20 @@ function keepAnswers(dataset, layer, rows, sig) {
 
 /* The questions a layer was last asked, from that copy, for a layer that has
    lost its own. */
-function keptQuestions(kept) {
+// the question columns this layer has taken off the map, never to be worn again
+function retiredOn(dataset, layerId) {
+  const m = imports.readManifest(dataset);
+  const L = m && imports.mergedLayers(m).find((x) => x.id === layerId);
+  return (L && Array.isArray(L.retiredKeys)) ? L.retiredKeys : [];
+}
+
+/* `retired` — the layer's own retiredKeys — is honoured here as well as on the
+   layer: the copy is made before a retirement and its fingerprint ignores the
+   answer columns, so without this a question taken off the map could come back
+   from it (deploy/check-settled-questions.mjs, and any reading that retires). */
+function keptQuestions(kept, retired) {
   if (!kept) return [];
+  kept = withoutRetired(kept, retired);
   return Object.keys(kept.keyLabels || {}).filter((c) => RULES.isQuestionColumn(c))
     .sort((a, b) => Number(a.split('_')[1]) - Number(b.split('_')[1]))
     .map((c) => ({ question: kept.keyLabels[c], kinds: (kept.keyKinds || {})[c] || [],
@@ -5952,7 +5967,9 @@ function keptQuestions(kept) {
 /* Put the kept answers back on the same places. No model, no cost. */
 async function restoreAnswers(dataset, layerId) {
   const got = layerAndRows(dataset, layerId);
-  const kept = QUESTIONS.loadAnswers(dataset, layerId);
+  // a question the layer has retired never comes back from the copy
+  const kept = withoutRetired(QUESTIONS.loadAnswers(dataset, layerId),
+    got && got.layer && got.layer.retiredKeys);
   if (!got || !kept) return false;
   // the same file, both halves (fileSigOf): a split file whose other half
   // changed is read again, not patched up from one half's old answers
@@ -6298,7 +6315,7 @@ async function readingJob(job) {
   let out;
   try {
     out = await runReading(dataset, layerId, false, { payer: job.payer || '', guard: true,
-      keep: keptQuestions(QUESTIONS.loadAnswers(dataset, layerId)),
+      keep: keptQuestions(QUESTIONS.loadAnswers(dataset, layerId), retiredOn(dataset, layerId)),
       // a re-read that keeps the questions it has and adds from the columns they never drew on
       addColumns: Array.isArray(job.addColumns) ? job.addColumns : null });
   } catch (e) {
@@ -6452,7 +6469,7 @@ async function retryOne(o) {
        nobody's hour. */
     out = await runReading(o.dataset, o.layerId, false, { guard: true,
       payer: o.payer || payerOf(reg.getInstance(o.dataset)),
-      keep: keptQuestions(QUESTIONS.loadAnswers(o.dataset, o.layerId)) });
+      keep: keptQuestions(QUESTIONS.loadAnswers(o.dataset, o.layerId), retiredOn(o.dataset, o.layerId)) });
   } catch (e) {
     // the layer or the atlas is gone: the debt goes with it
     if (e && (e.status === 404 || e.status === 400)) {
@@ -7851,9 +7868,7 @@ async function embedAndStoreVocab(dataset, layerId, stanza, features) {
 
 // Fingerprint the data the user UPLOADED, not the features we derived from it:
 // the same file styled two ways must still be recognised as the same data.
-function hashRows(rows) {
-  return crypto.createHash('sha256').update(JSON.stringify(rows || [])).digest('hex').slice(0, 16);
-}
+const hashRows = overlay.hashRows;
 
 // Is this data already on the atlas? Exact for anything committed since we
 // started storing the hash; for older layers all we can honestly compare is the

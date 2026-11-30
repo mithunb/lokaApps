@@ -19,6 +19,7 @@ import { detectDelimiter, prettify, pinNamesFor } from '../fragment.js';
 // the one copy of the column rules the viewer uses (atlas/label-rules.js)
 import { LABELS } from './short-labels.js';
 import { trimFeatureCollection } from './coords.js';
+import * as overlay from './overlay.js';
 
 const IMPORTS_DIR = path.join(DATA_DIR, 'imports');
 const TTL_MS = 24 * 3600 * 1000;
@@ -303,35 +304,13 @@ export function writeDraft(datasetId, importId, stanza, sourceFile, geojson, rep
 
 /* ---------------- commit (overlay) ---------------- */
 
+/* The writing itself is overlay.js, so that a tool run by hand on the server
+   can write a layer exactly as the server does without loading this module
+   (and, through it, the job queue). */
 export function commitLayer(datasetId, stanza, sourceFile, geojson) {
   const m = readManifest(datasetId);
   if (!m) throw new Error('dataset not found');
-  const localFile = path.join(m.dir, 'manifest.local.json');
-  const local = m.local || { layers: [] };
-
-  // history snapshot
-  try {
-    const hist = path.join(m.dir, '.history');
-    fs.mkdirSync(hist, { recursive: true });
-    if (fs.existsSync(localFile)) {
-      fs.copyFileSync(localFile, path.join(hist, 'manifest.local.' + Date.now() + '.json'));
-    }
-  } catch {}
-
-  // six decimals, as the map builder writes its own layers (coords.js says why)
-  fs.writeFileSync(path.join(m.dir, sourceFile), JSON.stringify(trimFeatureCollection(geojson)));
-  // Replace in place. Filtering then pushing sent an edited layer to the end,
-  // which is not just a list reordering: contributed layers draw in this order,
-  // so changing a layer's colour also moved it above everything it used to sit
-  // under. A layer that is being replaced keeps its index; a new one appends.
-  local.layers = local.layers || [];
-  const at = local.layers.findIndex((l) => l.id === stanza.id);
-  if (at >= 0) local.layers[at] = stanza;
-  else local.layers.push(stanza);
-  const tmp = localFile + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(local, null, 1));
-  fs.renameSync(tmp, localFile);
-  return { layerId: stanza.id };
+  return overlay.putLayer(m.dir, stanza, sourceFile, geojson);
 }
 
 // Everything a layer owns goes when the layer does: its geometry, its search

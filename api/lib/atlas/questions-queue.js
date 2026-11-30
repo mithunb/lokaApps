@@ -43,6 +43,35 @@ const BUSY = new Set(['queued', 'running']);
    differ when an atlas was made before sign-in, or handed to someone else —
    charging the setup email then bills a person who no longer holds the atlas.
    One rule, used by the server and by every script that puts work on a list. */
+/* The kept answers with a retired question taken out of them — its wording,
+   its kinds, the column it was read from, its noun, and the answer it wrote on
+   every place. A copy; the one handed in is not changed.
+
+   A question taken off the map must not come back from a copy. Putting a layer
+   back (restoreAnswers) or reading it again uses this file, and its
+   fingerprint deliberately ignores the answer columns, so a copy made before a
+   retirement still "fits" the places afterwards. Pure, and shared with
+   deploy/check-settled-questions.mjs, so the one-time check leaves this file
+   exactly as a reading leaves it. */
+export function withoutRetired(kept, retiredKeys) {
+  const gone = new Set((retiredKeys || []).map(String).filter((c) => /^pattern_\d+$/.test(c)));
+  if (!kept || typeof kept !== 'object' || !gone.size) return kept;
+  const out = JSON.parse(JSON.stringify(kept));
+  for (const field of ['keyLabels', 'keyKinds', 'keyColumns', 'keyNouns']) {
+    const o = out[field];
+    if (!o || typeof o !== 'object') continue;
+    for (const c of gone) delete o[c];
+    if (!Object.keys(o).length) delete out[field];
+  }
+  out.answers = (Array.isArray(out.answers) ? out.answers : []).map((a) => {
+    const copy = Object.assign({}, a);
+    for (const c of gone) { delete copy[c]; delete copy[c + '_why']; }
+    return copy;
+  });
+  out.retiredKeys = [...new Set([...(Array.isArray(kept.retiredKeys) ? kept.retiredKeys : []), ...gone])];
+  return out;
+}
+
 export function payerOf(inst) {
   return String((inst && (inst.ownerAccount || inst.email)) || '');
 }
