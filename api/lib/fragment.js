@@ -262,7 +262,13 @@ export function buildFragment(spec, feats, existingIds) {
     if (detectDelimiter(sampleVals(c)) === ';') fld.type = 'tags';
     popup.fields.push(fld);
   }
-  if (!popup.title && !popup.fields.length) {
+  /* A card with a name and nothing under it is the same silence one step on.
+     When nobody has chosen the card's columns at all (the list is absent — a
+     first upload whose proposal left it out, Nov 2026), the rows' own readable
+     columns are shown. An owner who chose NONE sent an empty list, and that
+     stands. */
+  const nobodyChose = !Array.isArray(spec.popupColumns);
+  if (!popup.fields.length && (!popup.title || nobodyChose)) {
     // Nothing the spec asked for survived. A pin that answers a tap with
     // silence reads as broken, so show what the rows really hold: readable
     // columns, tag-like ones first, never coordinates, ids or engine columns.
@@ -281,9 +287,8 @@ export function buildFragment(spec, feats, existingIds) {
     });
     const tagish = (c) => (detectDelimiter(sampleVals(c)) === ';' ? 0 : 1);
     candidates.sort((a, b) => tagish(a) - tagish(b));
-    popup.title = candidates.find((c) => tagish(c) === 1) || null;
-    for (const c of candidates.slice(0, 5)) {
-      if (c === popup.title) continue;
+    if (!popup.title) popup.title = candidates.find((c) => tagish(c) === 1) || null;
+    for (const c of candidates.filter((c) => c !== popup.title && c !== popup.titleAlso).slice(0, 5)) {
       const fld = { label: prettify(c), property: String(c) };
       if (detectDelimiter(sampleVals(c)) === ';') fld.type = 'tags';
       popup.fields.push(fld);

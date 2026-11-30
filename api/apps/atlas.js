@@ -5331,6 +5331,25 @@ async function ingestLayerSteps(b, who, tell) {
       ? Object.assign({}, inference.layer, session.replacingSpec)
       : inference.layer;
     if (session.replacingLabel) session.spec.label = session.replacingLabel;
+    /* What the model leaves out, the plain rules fill in.
+
+       The card's columns are optional in the model's answer, and on a first
+       upload its answer stood whole — so the day it named none (a 312-place
+       sheet, 30 Nov 2026) every card opened with a name and nothing under it,
+       though each place carried fourteen columns. Same file a week earlier: it
+       named eleven. A model that says nothing must cost nothing here too: only
+       columns the file really has are kept, and when none are left the picker
+       the no-model path uses chooses them. A layer being replaced keeps its
+       own list, empty or not — that is the owner's choice (above). */
+    if (!session.replacingSpec && session.spec && typeof session.spec === 'object') {
+      const named = (Array.isArray(session.spec.popupColumns) ? session.spec.popupColumns : [])
+        .filter((c) => columns.includes(c));
+      if (!session.spec.popupTitleColumn || !columns.includes(session.spec.popupTitleColumn)) {
+        session.spec.popupTitleColumn = pickTitleColumn(profiles, columns);
+      }
+      session.spec.popupColumns = named.length ? named
+        : pickPopupColumns(profiles, { title: session.spec.popupTitleColumn, image: session.spec.imageColumn });
+    }
   } else {
     // heuristic pre-fill (also the no-Gemini path)
     const lat = profiles.find((p) => p.looksLikeLat || p.maybeLatIndia);
