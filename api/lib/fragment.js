@@ -2,6 +2,16 @@
 // (enums + column names); THIS code builds the actual stanza, so the dangerous
 // manifest surface (tile URLs, raster types, raw expressions) is unreachable.
 
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+/* The one rule for which columns may go on a place's card, shared with the
+   viewer (atlas/label-rules.js, whyNotOnCard / cardColumnsOf): what this
+   builder would put on a card and what the card shows must be one list. */
+const LABELS = createRequire(import.meta.url)(
+  path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'atlas', 'label-rules.js'));
+
 // Curated ramps in the atlas's rustic-pastel register (light → dark). The
 // single-hue sequential ramps stay readable with any colour-vision deficiency
 // because lightness — not hue — carries the order. The diverging pair runs
@@ -99,16 +109,25 @@ export const MARKER_COLORS = {
 // §2), in order, each with a marker shape of its own — shape carries the
 // difference colour cannot. After red-green simulation the closest pair is
 // Marigold vs Turmeric (ΔE 8.7), and they never share a shape.
-export const CATEGORY_COLORS = ['#C9402B', '#2A6B41', '#E9A237', '#3A7FA1', '#A39E94', '#26231F', '#B99A1C'];
-export const CATEGORY_SHAPES = ['dot', 'triangle', 'square', 'diamond', 'dot-outlined', 'square-hollow', 'triangle-hollow'];
+/* Ten since 30 Nov 2026 (Mithun: "extend the number of answers limit to 10
+   instead of 8 so that 'What is this place used for?' is shown"). The first
+   seven are untouched and in the same order, so no atlas already on a map
+   changes colour; plum, sage and wine follow, each with a shape of its own
+   (atlas/iconkit.js draws them; atlas/index.html gives them legend swatches).
+   Measured with CIEDE2000 on a Viénot dichromatic simulation: the closest
+   pair of ten is no closer than the closest pair of the original seven
+   (ΔE00 2.3 under deuteranopia and protanopia alike), which is why shape, not
+   colour, has always carried the difference. */
+export const CATEGORY_COLORS = ['#C9402B', '#2A6B41', '#E9A237', '#3A7FA1', '#A39E94', '#26231F', '#B99A1C', '#6E3F6B', '#4E8F86', '#882255'];
+export const CATEGORY_SHAPES = ['dot', 'triangle', 'square', 'diamond', 'dot-outlined', 'square-hollow', 'triangle-hollow', 'dot-hollow', 'diamond-hollow', 'triangle-down'];
 // Paul Tol's colourblind-safe "muted" scheme, the auto palette until September
 // 2026, kept by name for anything that asks for it.
 export const TOL_COLORS = ['#332288', '#999933', '#44AA99', '#AA4499', '#117733', '#882255', '#88CCEE', '#DDCC77'];
 export const CATEGORY_PALETTES = { point: CATEGORY_COLORS, tol: TOL_COLORS };
 // warm grey for the residual bucket, apart from every colour in the set.
 export const CATEGORY_OTHER = '#7a756c';
-// one kind per colour-and-shape; the eighth and beyond become "other"
-export const MAX_CATEGORIES = 7;
+// one kind per colour-and-shape; the eleventh and beyond become "other"
+export const MAX_CATEGORIES = 10;
 export const KINDS = ['markers', 'choropleth', 'line', 'polygon', 'category', 'bubble'];
 const MAX_TOTAL_VERTICES = 300000;
 const CAT_KEY = '_category';   // derived per-feature primary tag (multi-value columns)
@@ -253,7 +272,11 @@ export function buildFragment(spec, feats, existingIds) {
   }
   // a photo column renders as an image at the top of the popup
   if (spec.imageColumn) popup.fields.push({ label: prettify(spec.imageColumn), property: String(spec.imageColumn), type: 'image' });
-  for (const c of (spec.popupColumns || []).filter((c) => !isAnswerColumn(c)).slice(0, 6)) {
+  /* Every column the owner chose, not the first six: a card scrolls, and a
+     choice silently cut at six is a choice taken away (Mithun, 30 Nov 2026,
+     "the cards do not show all the information"). CARD_MAX is the upload's own
+     column limit, so a pathological sheet still ends. */
+  for (const c of (spec.popupColumns || []).filter((c) => !isAnswerColumn(c)).slice(0, LABELS.CARD_MAX)) {
     if (c === popup.title || c === popup.titleAlso || c === spec.imageColumn) continue;
     if (!hasCol(c)) continue;   // a field the data no longer carries says nothing
     const fld = { label: prettify(c), property: String(c) };
@@ -268,14 +291,19 @@ export function buildFragment(spec, feats, existingIds) {
      columns are shown. An owner who chose NONE sent an empty list, and that
      stands. */
   const nobodyChose = !Array.isArray(spec.popupColumns);
-  if (!popup.fields.length && (!popup.title || nobodyChose)) {
-    // Nothing the spec asked for survived. A pin that answers a tap with
-    // silence reads as broken, so show what the rows really hold: readable
-    // columns, tag-like ones first, never coordinates, ids or engine columns.
+  /* The photograph is not a line of the card, it leads it, so a layer whose
+     only field is its photo column still has nothing to say. */
+  const saysSomething = popup.fields.some((f) => f.type !== 'image');
+  /* LOKA's own data is composed, not listed: the viewer draws it the LOKA way
+     (atlas.js cardFieldsHTML gates its healing on the same test) and leaves
+     these columns to it, so the builder must not widen such a layer's card
+     either. The ONE test, in the one file both read: lokaShapedRows. */
+  const lokaLayer = LABELS.lokaShapedRows(feats);
+  if (lokaLayer && ((nobodyChose && !saysSomething) || (!popup.fields.length && !popup.title))) {
+    // exactly what this builder has always done for a LOKA layer, untouched
     const looksNumeric = (vals) => vals.length > 0 && vals.every((v) => v !== '' && !Number.isNaN(Number(v)));
     const candidates = colsAboard.filter((c) => {
       if (c.startsWith('_')) return false;
-      // an answer to a question is shown by the key, never as a plain line
       if (isAnswerColumn(c)) return false;
       if (/^(lat|latitude|lng|lon|long|longitude|x|y)$/i.test(c)) return false;
       const vals = sampleVals(c);
@@ -291,6 +319,29 @@ export function buildFragment(spec, feats, existingIds) {
     for (const c of candidates.filter((c) => c !== popup.title && c !== popup.titleAlso).slice(0, 5)) {
       const fld = { label: prettify(c), property: String(c) };
       if (detectDelimiter(sampleVals(c)) === ';') fld.type = 'tags';
+      popup.fields.push(fld);
+    }
+  } else if ((nobodyChose && !saysSomething) || (!popup.fields.length && !popup.title)) {
+    /* Nobody chose this card's columns, or nothing the spec asked for
+       survived. A pin that answers a tap with silence reads as broken, so the
+       card shows the place's OWN readable columns — every one of them, in the
+       file's order, by the one rule the viewer uses (atlas/label-rules.js
+       whyNotOnCard). Numbers and dates among them: a count or a year is
+       information about the place, and the old fallback dropped them. */
+    const shown = LABELS.cardColumnsOf(feats, {
+      title: popup.title || undefined, titleAlso: popup.titleAlso || undefined,
+      photo: spec.imageColumn ? String(spec.imageColumn) : undefined,
+    });
+    /* No title either: the first plain column names the places, and the rest
+       stay as the card's lines. */
+    if (!popup.title) {
+      const lead = shown.find((f) => !f.type);
+      if (lead) popup.title = lead.property;
+    }
+    for (const f of shown) {
+      if (f.property === popup.title || f.property === popup.titleAlso) continue;
+      const fld = { label: prettify(f.property), property: String(f.property) };
+      if (f.type) fld.type = f.type;
       popup.fields.push(fld);
     }
   }

@@ -21,7 +21,28 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  var KEY_COLORS = ["#332288", "#999933", "#44AA99", "#AA4499", "#117733", "#882255", "#88CCEE", "#DDCC77"];
+  /* Paul Tol's colourblind-safe "muted" scheme. Ten since 30 Nov 2026
+     (Mithun: "extend the number of answers limit to 10 … so that 'What is
+     this place used for?' is shown"): the first eight are exactly as they
+     were, in the same order, so every atlas already on a map keeps its
+     colours; the ninth and tenth are a blue and a violet.
+
+     NOT Tol's own leftover muted rose (#CC6677), which was the obvious
+     ninth: these colours are also what a look read from a website must stay
+     clear of (look-map.js keeps the ring round a chosen place apart from
+     every answer's colour), and a rose or an orange here would stop a site
+     whose brand colour is a warm red ever having its red as the ring. The
+     two added here sit outside that warm band, so the website look is
+     exactly what it was.
+
+     Measured with CIEDE2000, normal vision and a Viénot dichromatic
+     simulation: the closest pair of the ten under colour-blindness is a pair
+     of the original eight, no closer than it was — 2.4 under deuteranopia and
+     2.7 under protanopia (#44AA99/#AA4499); in normal vision 14.4
+     (#AA4499/#7F5FBF), against 15.0 for the eight alone. Shape carries what
+     colour cannot, as it always has. */
+  var KEY_COLORS = ["#332288", "#999933", "#44AA99", "#AA4499", "#117733", "#882255", "#88CCEE", "#DDCC77",
+                    "#4477AA", "#7F5FBF"];
   var KEY_OTHER = "#7a756c";
   var ONE_COLORS = {
     sindoor: "#C9402B", leaf: "#2A6B41", marigold: "#E9A237", blue: "#3A7FA1",

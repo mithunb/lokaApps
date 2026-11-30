@@ -878,6 +878,12 @@
     .leg-swatch.triangle-hollow { width:14px; height:14px; background:none; }
     .leg-swatch.triangle-hollow::before { content:''; display:block; width:14px; height:14px;
       background:var(--c); clip-path:polygon(50% 0,100% 100%,0 100%,0 100%,50% 0,50% 22%,17% 88%,83% 88%,50% 22%,50% 0); }
+    /* and three more, so a key of ten answers still gives every answer a shape
+       of its own (Mithun, 30 Nov 2026: "extend the number of answers limit to
+       10"): a hollow dot, a hollow diamond, a triangle standing on its head */
+    .leg-swatch.dot-hollow { width:11px; height:11px; margin:0 1.5px; background:none; border:2.5px solid var(--c); border-radius:50%; }
+    .leg-swatch.diamond-hollow { width:10px; height:10px; margin:0 2px; background:none; border:2.5px solid var(--c); transform:rotate(45deg); }
+    .leg-swatch.triangle-down { width:0; height:0; border-left:7px solid transparent; border-right:7px solid transparent; border-top:12px solid var(--c); }
     /* bubble layers: reference circles at true on-map size, value beneath each */
     .leg-size { display:flex; align-items:flex-end; gap:.75rem; padding:.2rem 0 .1rem; }
     .leg-size-item { display:flex; flex-direction:column; align-items:center; gap:.2rem; }

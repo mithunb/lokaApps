@@ -737,8 +737,8 @@ console.log('\n  the key, and the coloured discs');
   const c = lent[0];
   check('its names are the key\'s, and the pool is "Doesn’t say"', [c.names, c.pool], [st.answers.map((a) => a.name), 'Doesn’t say']);
   const first = bf.find((f) => f.properties.pattern_1 === st.answers[0].name), blank = bf.find((f) => !f.properties.pattern_1);
-  check('a place\'s slot is its answer\'s place in the key; a blank place goes into the pool (6); so does another marker layer\'s place, which does not answer the question (its disc\'s shares stay right)',
-    [c.slotOf(X, first), c.slotOf(X, blank), c.slotOf({ id: 'other' }, { properties: { name: 'x' } })], [0, 6, 6]);
+  check('a place\'s slot is its answer\'s place in the key; a blank place goes into the pool (the slot past the last answer, now 10); so does another marker layer\'s place, which does not answer the question (its disc\'s shares stay right)',
+    [c.slotOf(X, first), c.slotOf(X, blank), c.slotOf({ id: 'other' }, { properties: { name: 'x' } })], [0, 10, 10]);
   const html = v.chipsHTML();
   const rows = (html.match(/<li>/g) || []).length;
   check('the key: the question on top, one row per answer with its count, "Doesn’t say" with the blank count, open by default (aria-expanded)',
@@ -750,7 +750,9 @@ console.log('\n  the key, and the coloured discs');
   v.state.keyFolded = false;
   check('a tap on the question folds and opens it (data-in="key"), and the list is hidden by css when folded',
     [/data-in="key"/.test(html), /if \(d === "key"\) \{ state\.keyFolded = !state\.keyFolded; renderChips\(\); return; \}/.test(imSrc), /\.in-key\[data-folded=\\"1\\"\] \.in-key-l\{display:none\}/.test(imSrc)], [true, true, true]);
-  // more than six answers: six rows, "+ n more", and the rest pooled on the discs
+  /* Eight answers, then twelve: a key holds TEN (30 Nov 2026), so eight are
+     all shown with no "+ n more" and none of them pools on the discs; the
+     eleventh and twelfth of a twelve-answer question still pool. */
   const many = bf.map((f, i) => ({ type: 'Feature', geometry: f.geometry, properties: { ...f.properties, pattern_4: i < 8 ? 'Kind ' + i : i < 40 ? 'Kind 0' : '' } }));
   const lent2 = [];
   const v2 = IM.viewer(IM.defaultInsight(bl), { ...vapi, data: () => ({ features: many }), colourDiscs: (c) => lent2.push(c) });
@@ -760,11 +762,15 @@ console.log('\n  the key, and the coloured discs');
   v2.state.keyFolded = false;
   const st4 = IM.stats(bl, many, 'pattern_4');
   const html2 = (v2.chipsHTML());
-  check('a question with eight answers: six rows, "+ 2 more", then "Doesn’t say"', [(html2.match(/<li>/g) || []).length, /\+ 2 more/.test(html2), /\+ 2 more<\/li><li><span class="in-sw in-sw-none">/.test(html2)], [7, true, true]);
+  check('a question with eight answers: all eight are rows, nothing is "+ n more", then "Doesn’t say"',
+    [(html2.match(/<li>/g) || []).length, /more<\/li>/.test(html2), /<li><span class="in-sw in-sw-none">/.test(html2)], [9, false, true]);
+  check('…and no two of the eight answers wear the same colour',
+    new Set(st4.answers.map((a) => a.color)).size, st4.answers.length);
   v2.state.open = 'pattern_1'; v2.renderPanel(); v2.state.open = 'pattern_4';
   const c2 = v2.discColouring();
   const seventh = many.find((f) => f.properties.pattern_4 === st4.answers[6].name);
-  check('…and on the discs the seventh answer pools with the blanks, the pool saying so', [c2.colours.length, c2.slotOf(X2, seventh), c2.pool], [6, 6, 'Doesn’t say, or another answer']);
+  check('…and on the discs the seventh and eighth answers have arcs of their own, the pool being only the blanks',
+    [c2.colours.length, c2.slotOf(X2, seventh), c2.pool], [8, 6, 'Doesn’t say']);
   // the chosen answer never folds
   check('no answer chosen: the layer folds as any other', v.answerOn(X), false);
   v.state.filter = { col: 'pattern_1', ans: 'established' };

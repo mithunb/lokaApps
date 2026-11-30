@@ -108,10 +108,13 @@ const page = new Function('LokaLabelRules', 'esc', 'DATA',
      nothing to it. Only the layer's places are reached for here. */
   'function keyHost(L) { return L; }\nfunction keyFeatures(L) { return ((DATA[L && L.id] || {}).features) || []; }\n' +
   line(atlasJs, /  var SND_COL = .*/) + lift(atlasJs, 'hasSoundRules') + lift(atlasJs, 'soundColumn') + lift(atlasJs, 'playsAsSound') +
+  /* the card's own healing: a layer that arrived with no fields and no
+     choice shows the place's readable columns, by the shared rule */
+  line(atlasJs, /  var CARD_COLS = .*/) + lift(atlasJs, 'nobodyChoseCardColumns') + lift(atlasJs, 'healedFields') +
   'function labelInfoHTML(full) { return "<i>" + esc(full) + "</i>"; }\n' +
   'function shotsHTML(links) { return links && links.length ? \'<div class="pop-shots">\' + links.map(esc).join("|") + "</div>" : ""; }\n' +
   lift(atlasJs, 'cardFieldsHTML') +
-  'return { cardFieldsHTML: cardFieldsHTML, sourceHTML: sourceHTML, isLoka: isLoka, lokaLinkHTML: lokaLinkHTML, cellShown: cellShown, linksIn: linksIn, shotsHTML: shotsHTML };')(LR, esc, DATA);
+  'return { cardFieldsHTML: cardFieldsHTML, sourceHTML: sourceHTML, isLoka: isLoka, lokaLinkHTML: lokaLinkHTML, cellShown: cellShown, linksIn: linksIn, shotsHTML: shotsHTML, healedFields: healedFields };')(LR, esc, DATA);
 const NAV = '<a class="pop-nav">Navigate</a>';
 function viewerFor(fx, mode, without) {
   DATA[fx.layer.id] = { features: fx.features };
@@ -185,6 +188,32 @@ console.log('\n  the ordinary card draws from the same copy');
     [/>Habitat</.test(plain), /Pattern 1/.test(plain), />State</.test(plain), count(plain, /class="pop-tag" data-tag=/g)], [false, false, true, 2]);
   const named = page.cardFieldsHTML({ ...P.layer, popup: { fields: [{ label: 'Set', property: 'set' }, { label: 'State', property: 'state' }] } }, { ...p, set: 'Recordings' }, {});
   check('a cell that only repeats the Source line is left out, as before', [/>Set</.test(named), />State</.test(named)], [false, true]);
+  /* Mithun, 30 Nov 2026: "the cards do not show all the information; just the
+     audio recordings." A layer committed before the builder learned to fill
+     the list reaches the viewer with popup.fields [] and no choice ever made
+     (no spec.popupColumns), and showed a name and nothing under it. */
+  const nothingChosen = JSON.parse(JSON.stringify(P.layer));
+  nothingChosen.popup = { title: 'name', fields: [] };
+  const healed = page.cardFieldsHTML(nothingChosen, p, {});
+  check('nobody chose its columns: the place\'s own readable columns are shown, in the file\'s order, tags last',
+    [/<span class="pop-lbl">State<\/span> <span class="pop-val">Kerala<\/span>/.test(healed), /<span class="pop-lbl">Habitat<\/span>/.test(healed),
+      healed.indexOf('>Habitat<') < healed.indexOf('class="pop-tag"'), count(healed, /class="pop-tag" data-tag=/g)], [true, true, true, 2]);
+  check('a number column is on it too (a count is information about the place) — the old fallback dropped numbers',
+    [/<span class="pop-lbl">Species count<\/span> <span class="pop-val">1<\/span>/.test(healed), count(healed, /pop-field-inline/g)], [true, 4]);
+  check('and still never: the heading, who recorded it, their email, the id, the machinery\'s columns',
+    [/Recording place 1/.test(healed), /Recorder 1|Recorded by/.test(healed), /@example\.test/.test(healed), /a1b21001/.test(healed), /Pattern 1/.test(healed)], [false, false, false, false, false]);
+  const choseNone = JSON.parse(JSON.stringify(nothingChosen));
+  choseNone.spec = { popupColumns: [] };
+  check('an owner who chose NONE keeps a name-only card', page.cardFieldsHTML(choseNone, p, {}), '');
+  const chose = JSON.parse(JSON.stringify(nothingChosen));
+  chose.spec = { popupColumns: ['habitat'] };
+  chose.popup.fields = [{ label: 'Habitat', property: 'habitat' }];
+  check('a chosen list is drawn as chosen, and nothing is added to it',
+    [/>Habitat</.test(page.cardFieldsHTML(chose, p, {})), /Species count|State/.test(page.cardFieldsHTML(chose, p, {}))], [true, false]);
+  check('the viewer and the builder ask ONE rule, and agree on this layer',
+    [page.healedFields(nothingChosen).map((f) => f.property),
+      LR.cardColumnsOf(P.features, { title: 'name' }).map((f) => f.property)],
+    [LR.cardColumnsOf(P.features, { title: 'name' }).map((f) => f.property), LR.cardColumnsOf(P.features, { title: 'name' }).map((f) => f.property)]);
   check('Event and Explore cards are untouched: neither asks for these rows', [/cardFieldsHTML/.test(fs.readFileSync(ROOT + '/atlas/event-mode.js', 'utf8')), /cardFieldsHTML/.test(fs.readFileSync(ROOT + '/atlas/explore-mode.js', 'utf8'))], [false, false]);
 }
 

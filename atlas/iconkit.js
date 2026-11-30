@@ -117,8 +117,16 @@
      red-green simulation Marigold and Turmeric come within ΔE 8.7 of each
      other, so they never share a shape. A layer that has no icon of its own
      wears the shape that goes with its colour's place in the set. */
-  var POINT_COLORS = ["#C9402B", "#2A6B41", "#E9A237", "#3A7FA1", "#A39E94", "#26231F", "#B99A1C"];
-  var POINT_SHAPES = ["dot", "triangle", "square", "diamond", "dot-outlined", "square-hollow", "triangle-hollow"];
+  /* Ten, since 30 Nov 2026 (Mithun: "extend the number of answers limit to 10
+     instead of 8 so that 'What is this place used for?' is shown"). The first
+     seven are exactly as they were, in the same order, so no atlas already on
+     the map changes colour; the three after them are plum, sage and wine, each
+     with a shape of its own. Colour alone cannot tell ten apart for a
+     colour-blind reader — it could not tell seven apart either (the closest
+     pair of the original seven simulates at ΔE00 2.3) — which is why every
+     answer has carried its own SHAPE since the set was drawn. */
+  var POINT_COLORS = ["#C9402B", "#2A6B41", "#E9A237", "#3A7FA1", "#A39E94", "#26231F", "#B99A1C", "#6E3F6B", "#4E8F86", "#882255"];
+  var POINT_SHAPES = ["dot", "triangle", "square", "diamond", "dot-outlined", "square-hollow", "triangle-hollow", "dot-hollow", "diamond-hollow", "triangle-down"];
   function shapeForIndex(i) {
     var n = POINT_SHAPES.length;
     return POINT_SHAPES[((i % n) + n) % n];
@@ -140,6 +148,9 @@
       case "dot-outlined": body = '<circle cx="10" cy="10" r="6.6" fill="' + c + '" stroke="' + ink + '" stroke-width="1.8"/>'; break;
       case "square-hollow": body = '<rect x="3.6" y="3.6" width="12.8" height="12.8" rx="1" fill="none" stroke="' + c + '" stroke-width="2.6"/>'; break;
       case "triangle-hollow": body = '<path d="M10 3.2 17.4 16.8H2.6Z" fill="none" stroke="' + c + '" stroke-width="2.4" stroke-linejoin="round"/>'; break;
+      case "dot-hollow": body = '<circle cx="10" cy="10" r="6.2" fill="none" stroke="' + c + '" stroke-width="2.6"/>'; break;
+      case "diamond-hollow": body = '<path d="M10 2.4 17.6 10 10 17.6 2.4 10Z" fill="none" stroke="' + c + '" stroke-width="2.4" stroke-linejoin="round"/>'; break;
+      case "triangle-down": body = '<path d="M10 17.6 1.8 2.4h16.4Z" fill="' + c + '" stroke="' + rim + '" stroke-width="1.2" stroke-linejoin="round"/>'; break;
       default: body = '<circle cx="10" cy="10" r="7" fill="' + c + '" stroke="' + rim + '" stroke-width="1.2"/>';
     }
     return '<svg viewBox="0 0 20 20" width="' + s + '" height="' + s + '" aria-hidden="true">' + body + "</svg>";

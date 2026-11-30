@@ -3618,20 +3618,25 @@ function pickTitleColumn(profiles, columns) {
   const nameish = profiles.find((p) => p.looksLikeName && !p.looksLikeImage);
   return (nameish && nameish.name) || columns[0];
 }
-// Popup fields worth showing: skip id-like, coordinates, and the image/title
-// columns (handled separately); lead with category + tag-set + descriptive cols.
-function pickPopupColumns(profiles, { title, image }) {
-  const ok = profiles.filter((p) => {
-    if (p.name === title || p.name === image) return false;
-    // a question a reading answered is shown by its key, not as a popup line
-    if (/^pattern_/.test(String(p.name))) return false;
-    if (p.looksLikeLat || p.looksLikeLng || p.maybeLatIndia || p.maybeLngIndia) return false;
-    if (p.looksLikeImage) return false;
-    if (p.type === 'string' && p.distinct === p.filled && p.filled > 20 && !p.multiValue) return false; // id-like
-    return true;
-  });
-  const rank = (p) => (p.categorical ? 0 : p.tagList ? 1 : p.type !== 'string' ? 2 : 3);
-  return ok.sort((a, b) => rank(a) - rank(b)).slice(0, 5).map((p) => p.name);
+/* The card's columns, when nobody has chosen them: the place's own readable
+   columns, by the ONE rule the stanza builder and the viewer ask
+   (atlas/label-rules.js whyNotOnCard — the heading, the atlas's own columns,
+   coordinates, who added the place, ids, the photographs, the recordings, a
+   column of bare web addresses and the layer's credit are left out; numbers
+   and dates are kept, because a count or a year is information about the
+   place). No five-column cap: a card scrolls, and the owner asked to see all
+   the information. The file's order, tag columns after the plain lines.
+   Given the rows it reads the real cells; given only profiles, their samples. */
+function pickPopupColumns(profiles, { title, titleAlso, image, rows }) {
+  const byName = new Map(profiles.map((p) => [p.name, p]));
+  const valuesOf = (name) => (Array.isArray(rows) && rows.length
+    ? rows.map((r) => (r ? r[name] : undefined))
+    : ((byName.get(name) || {}).samples || []));
+  const L = shortLabels.LABELS;
+  const ok = profiles.filter((p) => !L.whyNotOnCard(p.name, valuesOf(p.name), { title, titleAlso, photo: image }));
+  // a stable sort, so inside each group the file's own order stands
+  const tagish = (p) => (L.cardFieldType(valuesOf(p.name)) === 'tags' ? 1 : 0);
+  return ok.sort((a, b) => tagish(a) - tagish(b)).map((p) => p.name).slice(0, L.CARD_MAX);
 }
 
 // Every import route mutates disk (sessions, draft folders) — owner/editor only.
@@ -5200,7 +5205,7 @@ async function ingestLayerSteps(b, who, tell) {
       lineColor: 'slate',
       fillColor: 'moss',
       popupTitleColumn: pickTitleColumn(profiles, columns),
-      popupColumns: pickPopupColumns(profiles, { title: pickTitleColumn(profiles, columns), image: imgCol && imgCol.name }),
+      popupColumns: pickPopupColumns(profiles, { title: pickTitleColumn(profiles, columns), image: imgCol && imgCol.name, rows }),
     };
     /* On a replace the layer's own choices win, as they do on the joined path
        below: a reading handing an area layer's shapes back with its answers is
@@ -5348,7 +5353,7 @@ async function ingestLayerSteps(b, who, tell) {
         session.spec.popupTitleColumn = pickTitleColumn(profiles, columns);
       }
       session.spec.popupColumns = named.length ? named
-        : pickPopupColumns(profiles, { title: session.spec.popupTitleColumn, image: session.spec.imageColumn });
+        : pickPopupColumns(profiles, { title: session.spec.popupTitleColumn, titleAlso: session.spec.popupTitleAlso, image: session.spec.imageColumn, rows });
     }
   } else {
     // heuristic pre-fill (also the no-Gemini path)
@@ -5425,7 +5430,7 @@ async function ingestLayerSteps(b, who, tell) {
       palette: 'marigold',
       markerColor: 'rust',
       popupTitleColumn: nameGuess ? nameGuess.column : pickTitleColumn(profiles, columns),
-      popupColumns: pickPopupColumns(profiles, { title: nameGuess ? nameGuess.column : pickTitleColumn(profiles, columns), image: imgCol && imgCol.name }),
+      popupColumns: pickPopupColumns(profiles, { title: nameGuess ? nameGuess.column : pickTitleColumn(profiles, columns), image: imgCol && imgCol.name, rows }),
     };
     /* On a replace the layer's own choices win here too — the rule the model
        path and the shapes path already keep. Without it a reading on a server
@@ -8291,11 +8296,24 @@ router.post('/layers/commit', (req, res) => {
    that both put the layer back as it was rather than as a fresh upload. */
 function specOfLayer(layer, layerId, rows, columns) {
   if (layer.spec && typeof layer.spec === 'object') {
+    const extra = {};
     // the column LOKA's short names come from travels with the choice of them
     if (layer.lokaNames && layer.lokaNames.from && !layer.spec.placeNamesFrom) {
-      return Object.assign({}, layer.spec, { placeNamesFrom: layer.lokaNames.from });
+      extra.placeNamesFrom = layer.lokaNames.from;
     }
-    return layer.spec;
+    /* Nobody ever chose this card's columns, and the stanza carries none: the
+       card is showing the place's own readable columns (atlas/label-rules.js
+       cardColumnsOf, the rule the viewer uses), so Settings shows those as
+       what is ticked now rather than an empty list. An owner who chose NONE
+       sent an empty list and it stands. */
+    const fields = (layer.popup && layer.popup.fields) || [];
+    if (!Array.isArray(layer.spec.popupColumns) && !fields.some((f) => f.type !== 'image')) {
+      extra.popupColumns = shortLabels.LABELS.cardColumnsOf(rows || [], {
+        title: (layer.popup && layer.popup.title) || undefined,
+        titleAlso: (layer.popup && layer.popup.titleAlso) || undefined,
+      }).map((f) => f.property);
+    }
+    return Object.keys(extra).length ? Object.assign({}, layer.spec, extra) : layer.spec;
   }
   const matchCol = columnFromMatch(layer.paint && layer.paint.color, columns);
   const catCol = layer.markerBy === '_category'

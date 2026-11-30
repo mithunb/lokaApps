@@ -1323,8 +1323,217 @@
     return [];
   }
 
+  /* ===== What a place's CARD may show when nobody chose its columns =====
+     (Mithun, 30 Nov 2026: "the cards do not show all the information".)
+
+     An owner who never picked the card's columns — a first upload whose
+     proposal left the list out — should still get a card with the place's own
+     information on it. ONE rule says which columns those are, and all three
+     places ask it: the stanza builder (api/lib/fragment.js), the upload door's
+     proposal (api/apps/atlas.js pickPopupColumns) and the viewer, when a layer
+     reaches it with no fields at all (atlas.js cardFieldsHTML). One rule so
+     that what the builder would have put on the card and what the card shows
+     can never be two different lists.
+
+     Every column is shown unless there is a reason not to, and the reason is
+     said in the owner's words (CARD_NOT_WHY):
+
+       the place's name          it is the heading already
+       the machinery's own       pattern_1, pattern_1_why, loka_name, _hidden
+       where it is on the map    lat/lng/geometry
+       who added it, or an id    the rule the reading uses (whyNotRead)
+       the photographs           they lead the card
+       the recordings            they have their player
+       web addresses only        a row of raw links says nothing a reader can use
+       nothing on any place      an empty column
+       the atlas's own credit    one value on every place, and the Source line carries it
+
+     Numbers and dates ARE shown: a count, a year, a depth is information about
+     the place. There is no five-column cap — a card scrolls — only CARD_MAX,
+     the upload's own column limit, so a pathological sheet still ends. */
+  var CARD_MAX = 40;
+  // this share of a column's cells written with ";" or "|", and it is a list
+  var CARD_TAG_SHARE = 0.1;
+  var CARD_NOT_WHY = {
+    title: "it is the place’s name",
+    machinery: "it is the atlas’s own column",
+    coordinates: "it is where the place is on the map",
+    people: NOT_READ_WHY.people,
+    id: NOT_READ_WHY.id,
+    photo: "the photographs lead the card",
+    sound: "the recordings play on the card",
+    links: "it holds web addresses only",
+    empty: "no place has anything in it",
+    source: "the Source line at the foot of the card says it"
+  };
+  var SOURCE_WORDS = Object.create(null);
+  ("source sources credit credits attribution attributions licence license copyright rights " +
+   "provider providers dataset datasets").split(" ").forEach(function (w) { SOURCE_WORDS[w] = true; });
+  /* Names that say "this is a machine's word for it, not a reader's": a card
+     must never print a token or a login. ("Key" is not here: a "key species"
+     column is about the place.) */
+  var SECRET_WORDS = Object.create(null);
+  ("token tokens secret secrets password passwords passcode passcodes hash hashes digest " +
+   "handle handles username usernames login logins slug slugs apikey").split(" ")
+    .forEach(function (w) { SECRET_WORDS[w] = true; });
+  /* A VALUE that is a machine's name for the place rather than words about
+     it: an email or a phone (isPersonValue), a uuid, a long hex or digit run,
+     an opaque token (isIdValue), an @handle, a handle written with a dot or
+     an underscore, or a code — letters and digits run together with no space
+     (SITE-1000, A17B2, 2024-ENTRY-9). A date is none of these, and neither is
+     anything with a space in it: real words are safe. */
+  var A_CODE = /^[A-Za-z0-9]+(?:[-_/][A-Za-z0-9]+)*$/;
+  var A_HANDLE = /^@?[A-Za-z0-9]+[._][A-Za-z0-9._-]+$/;
+  var ISO_DATE = /^\d{4}-\d{2}-\d{2}([T ].*)?$/;
+  function isIdShapedValue(v) {
+    var s = cellOf(v);
+    if (!s || /\s/.test(s) || s.length > 64) return false;
+    if (DATE_LIKE.test(s) || ISO_DATE.test(s)) return false;
+    if (isPersonValue(s) || isIdValue(s)) return true;
+    if (/^@[A-Za-z0-9_.-]{2,}$/.test(s)) return true;
+    if (!A_CODE.test(s)) return false;
+    var letters = (s.match(/[A-Za-z]/g) || []).length, digits = (s.match(/\d/g) || []).length;
+    if (letters && digits) return true;                 // a code
+    if (digits && /[-_/]/.test(s)) return true;         // 2024-0001
+    return letters > 0 && A_HANDLE.test(s);             // asha.rao, asha_rao
+  }
+  // this share of a column's cells all different, and its values are its own
+  var ALL_DIFFERENT = 0.9;
+  var ID_FLOOR = 4;              // fewer places than this say nothing about a column's shape
+  function isWebLink(token) { return /^https?:\/\//i.test(String(token || "").trim()); }
+  // every token in the cell a web address: "see https://x" is words, not a link cell
+  function webLinksOnly(v) { var t = tokensOf(v); return t.length > 0 && t.every(isWebLink); }
+  function filledCells(values) {
+    var out = [];
+    (values || []).forEach(function (v) { var s = cellOf(v); if (s) out.push(s); });
+    return out;
+  }
+  /* Why this column is NOT on the card, or "" when it is. The caller says
+     which column is the heading (title, titleAlso), which holds the
+     photographs and which the recordings — it knows, because it worked them
+     out for the whole layer — and what the Source line says. */
+  function whyNotOnCard(name, values, o) {
+    o = o || {};
+    var c = String(name == null ? "" : name).trim();
+    if (!c) return "machinery";
+    if (c === o.title || c === o.titleAlso) return "title";
+    if (c.charAt(0) === "_" || /^pattern_\d+(_why)?$/.test(c) || c === NAME_FIELD) return "machinery";
+    if (!isLabelColumn(c)) return "coordinates";
+    if (o.photo && c === o.photo) return "photo";
+    if (o.sound && c === o.sound) return "sound";
+    var filled = filledCells(values);
+    if (!filled.length) return "empty";
+    var why = whyNotRead(c, values);
+    if (why) return why;                       // who added the place, or an id
+    if (nameWords(c).some(function (w) { return SECRET_WORDS[w]; })) return "id";
+    if (isSoundColumn(values)) return "sound";
+    var links = 0, images = 0;
+    filled.forEach(function (s) { if (webLinksOnly(s)) { links++; if (linksOnly(s)) images++; } });
+    /* ANY column of photographs, not only the one that leads the card: a
+       second column of the same pictures, or a column of thumbnails, printed
+       the photograph twice. The card leads with one column; the rest are not
+       rows (an owner can still tick one under Settings). */
+    if (images / filled.length >= VALUES_MOSTLY) return "photo";
+    if (links / filled.length >= VALUES_MOSTLY) return "links";
+    /* A column whose values are all different AND shaped like a machine's
+       name for the place — a hash, a code, a token, a handle — is not read
+       out to anybody. The NAME alone cannot tell: "ref", "code" and "handle"
+       say nothing, and a column of notes is all different too. So the values
+       decide, and real words (anything with a space in it) are safe. */
+    if (filled.length >= ID_FLOOR) {
+      var seen = Object.create(null), apart = 0, shaped = 0;
+      filled.forEach(function (s) {
+        if (!seen[s]) { seen[s] = 1; apart++; }
+        if (isIdShapedValue(s)) shaped++;
+      });
+      if (apart >= filled.length * ALL_DIFFERENT && shaped / filled.length >= VALUES_MOSTLY) return "id";
+    }
+    /* One value on every place AND the layer's own credit: the Source line
+       prints it once at the foot. Anything else that is the same everywhere
+       ("Survey 2024") is still a fact about the place and stays. */
+    if (filled.length > 1) {
+      var same = true;
+      for (var i = 1; i < filled.length; i++) if (filled[i] !== filled[0]) { same = false; break; }
+      if (same && (
+        (o.source && filled[0] === String(o.source).trim()) ||
+        nameWords(c).some(function (w) { return SOURCE_WORDS[w]; })
+      )) return "source";
+    }
+    return "";
+  }
+  /* How the card draws a column it shows: "tags" for a list written with the
+     deliberate separators (";" or "|") — each item a button that filters the
+     map — "image" for a column of photographs, "" for a plain line. A comma
+     list stays a plain line, as it always has: commas live inside prose and
+     inside addresses. */
+  function cardFieldType(values) {
+    var filled = filledCells(values);
+    if (!filled.length) return "";
+    var lists = 0, labels = 0;
+    filled.forEach(function (s) {
+      if (/[;|]/.test(s) && listItems(s).length >= 2) lists++;
+      /* a label, not prose: a list cell, or a few words with no sentence end.
+         A column of labels where SOME cells hold one label only is still a
+         column of labels — "Brown Hawk Owl" on one place and twelve names on
+         the next. */
+      if (isListCell(s) || (!/[.!?…]$/.test(s) && s.split(" ").length <= LIST_ITEM_WORDS)) labels++;
+    });
+    if (lists / filled.length >= CARD_TAG_SHARE && labels / filled.length >= VALUES_MOSTLY) return "tags";
+    return "";
+  }
+  /* Is this LOKA's own data? Every place carries a tag_id that is a uuid,
+     beside labels and a description. The one copy of the test the viewer
+     makes its LOKA card by (atlas.js lokaShaped), so the stanza builder and
+     the card agree about which layers are composed rather than listed.
+     Takes rows (plain objects) or features. */
+  var A_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  function lokaShapedRows(rows) {
+    var list = (rows || []).map(function (r) { return r && r.properties ? r.properties : (r || {}); });
+    var p = list[0];
+    if (!p) return false;
+    if (!("tag_id" in p) || !("labels" in p) || !("description" in p)) return false;
+    var seen = 0, uuid = 0;
+    for (var i = 0; i < list.length && seen < 12; i++) {
+      var v = cellOf(list[i].tag_id);
+      if (!v) continue;
+      seen++;
+      if (A_UUID.test(v)) uuid++;
+    }
+    return seen > 0 && uuid === seen;
+  }
+  /* The card's columns for a whole layer, in the file's own order with the
+     tag columns after the plain lines (a run of facts reads as a list, the
+     chips sit under it). Takes rows (plain objects) or features. */
+  function cardColumnsOf(rows, o) {
+    o = o || {};
+    var list = (rows || []).map(function (r) { return r && r.properties ? r.properties : (r || {}); });
+    if (!list.length) return [];
+    var cols = [], seen = Object.create(null);
+    list.forEach(function (p) { Object.keys(p).forEach(function (k) { if (!seen[k]) { seen[k] = true; cols.push(k); } }); });
+    var opts = {
+      title: o.title, titleAlso: o.titleAlso, source: o.source || "",
+      photo: o.photo !== undefined ? o.photo : photoColumnOf(list),
+      sound: o.sound !== undefined ? o.sound : soundColumnOf(list)
+    };
+    var plain = [], tagged = [];
+    cols.forEach(function (c) {
+      var values = list.map(function (p) { return p[c]; });
+      if (whyNotOnCard(c, values, opts)) return;
+      var type = cardFieldType(values);
+      (type === "tags" ? tagged : plain).push({ property: c, type: type === "tags" || type === "image" ? type : "" });
+    });
+    return plain.concat(tagged).slice(0, CARD_MAX);
+  }
+
   return {
     isPeopleQuestion: isPeopleQuestion,
+    CARD_MAX: CARD_MAX,
+    CARD_NOT_WHY: CARD_NOT_WHY,
+    whyNotOnCard: whyNotOnCard,
+    cardFieldType: cardFieldType,
+    cardColumnsOf: cardColumnsOf,
+    isIdShapedValue: isIdShapedValue,
+    lokaShapedRows: lokaShapedRows,
     isPeopleColumn: isPeopleColumn,
     isPeopleName: isPeopleName,
     isIdName: isIdName,

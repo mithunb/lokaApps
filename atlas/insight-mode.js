@@ -36,8 +36,25 @@
 })(typeof self !== "undefined" ? self : this, function (XM) {
   "use strict";
 
-  // red is kept late in the order so a middle answer never reads as a warning
-  var PAL = ["#2A6B41", "#3A7FA1", "#E9A237", "#8A5A9E", "#B5541B", "#C9402B", "#6E8B3D"];
+  /* The answers' colours in Standard mode: on the pins, in the rings, in the
+     key and in the phone's chip. Red is kept late in the order so a middle
+     answer never reads as a warning.
+
+     Ten since 30 Nov 2026 (Mithun: "extend the number of answers limit to 10
+     … so that 'What is this place used for?' is shown"). The first seven are
+     exactly as they were, in the same order, so no atlas already on a map
+     changes colour; a plum, a sage and a deep teal follow — the two teals are
+     kept apart in the order so they are never neighbours in a key.
+
+     Measured with CIEDE2000, normal vision and a Viénot dichromatic
+     simulation, against each other and against the greys below: every
+     closest pair of the ten is a pair of the original seven, and no closer
+     than it was — 10.2 in normal vision (#B5541B/#C9402B), 1.5 under
+     deuteranopia and protanopia alike (#3A7FA1/#8A5A9E), and 0.95 against
+     the greys. The answer's name is beside its colour everywhere it is
+     shown, which is what carries the difference when colour cannot. */
+  var PAL = ["#2A6B41", "#3A7FA1", "#E9A237", "#8A5A9E", "#B5541B", "#C9402B", "#6E8B3D",
+             "#6E3F6B", "#4E8F86", "#2E6E6B"];
   var NONE = "#CFCBC2", PLAIN_PIN = "#7A756C", HOLLOW = "#A39E94";
   // Research mode's pin: a pure neutral grey, no warm tint, no other colour — the marks beside it carry the colour (Mithun, 7 Nov 2026)
   var RESEARCH_PIN = "#4A4A4A";
@@ -1804,9 +1821,20 @@
       entries().forEach(function (e) { e.subOff = !matches((e.f && e.f.properties) || {}); });
       if (X) api.setLayerVisible(X, true);
     }
-    /* The key (KEY_MAX rows at most, the same six answers the discs colour),
-       folded to the one-line "Coloured by" chip by a tap on the question. */
-    var KEY_MAX = 6;
+    /* The key (KEY_MAX rows at most, the same answers the discs colour),
+       folded to the one-line "Coloured by" chip by a tap on the question.
+
+       Ten since 30 Nov 2026, with the answers themselves (Mithun: "extend the
+       number of answers limit to 10 … so that 'What is this place used for?'
+       is shown" — the point of the change is that the answers are SHOWN).
+       It was six, which pooled a question's seventh answer and beyond into
+       the grey "Doesn't say, or another answer" — on the map, in the key and
+       in the rings alike, so three of a ten-answer question's answers were
+       invisible to a visitor. The rings carry ten as well: a disc's arcs are
+       drawn in proportion to the places under it, so a disc holding ten
+       different answers gives each its own arc rather than greying four of
+       them out, and every arc's colour is named in the key beside it. */
+    var KEY_MAX = 10;
     /* The key's counts are of the places on the map right now: a chosen
        answer, a search, "What's around here" take places off it, and the key
        follows (the question's own panel keeps the whole counts). Counted

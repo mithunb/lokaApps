@@ -159,9 +159,14 @@
   var MAP_COLOURS = window.LokaMapColours;
   var KEY_COLORS = MAP_COLOURS.KEY_COLORS;
   var KEY_OTHER = MAP_COLOURS.KEY_OTHER;
-  var KEY_MAX = 8;
+  /* How many answers a key draws, each in its own colour (map-colours.js
+     KEY_COLORS). Ten since 30 Nov 2026 (Mithun: "extend the number of answers
+     limit to 10 instead of 8 so that 'What is this place used for?' is
+     shown") — it was eight, and the ninth and tenth answers of a question
+     were folded into "other" here while the server had already named them. */
+  var KEY_MAX = 10;
   // how many kinds a column may hold and still be offered as a key — see the
-  // note where it is used. Eight are drawn; the ninth and tenth become "other".
+  // note where it is used. The same ten: every answer a key offers is drawn.
   var KEY_CAP = 10;
   // the wizard's named single colours (fragment.js MARKER_COLORS), for "one colour"
   /* The seven-colour point set (DESIGN.md §2), each with a marker shape of its
@@ -4059,7 +4064,12 @@
      the hit target, so hover, click, the fan and the merge are untouched.
      A merged disc adds its parts' shares together.
   ================================================================== */
-  var DISC_SLOTS = 6;                 // answers that get a colour; the rest pool
+  /* Answers a disc's ring gives an arc of their own; the rest pool into the
+     grey. Ten since 30 Nov 2026, with the key and the palette (insight-mode
+     KEY_MAX): the arcs are drawn in proportion to the places under the disc,
+     so a disc holding ten different answers gives each one its own arc
+     instead of grey, and every colour is named in the key beside the map. */
+  var DISC_SLOTS = 10;
   var DISC_POOL = "#B8B3A9";          // the pool's grey, the same as the key's "Doesn't say" mark (insight-mode.js POOL)
   var DISC_FACE = "#FDFCF8";          // the face of a coloured disc (Surface)
   var DISC_COUNT_INK = "#24211D";     // the count on a coloured disc (Ink)
@@ -7620,7 +7630,15 @@
    ours. Measured on the live Bengaluru layer: 66 of 66 rows, every id distinct
    and every one a UUID. */
   var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  /* One copy of the test, shared with the server's stanza builder
+     (label-rules lokaShapedRows, api/lib/fragment.js): the card a LOKA layer
+     gets and the fields the builder writes for it must agree about which
+     layers are LOKA's own. The same rule written out here only if that file
+     is somehow not on the page. */
   function lokaShaped(feats) {
+    if (typeof LokaLabelRules !== "undefined" && LokaLabelRules && typeof LokaLabelRules.lokaShapedRows === "function") {
+      return LokaLabelRules.lokaShapedRows(feats);
+    }
     var p = (feats && feats[0] && feats[0].properties) || null;
     if (!p) return false;
     if (!("tag_id" in p) || !("labels" in p) || !("description" in p)) return false;
@@ -7792,6 +7810,13 @@
        a spreadsheet nobody has seen; for a LOKA layer we know what each column
        is for, so the card is composed rather than listed. */
     var fields = loka ? lokaFields(spec.fields) : (spec.fields || []);
+    /* An upload that reached the atlas with NO card fields and nobody ever
+       choosing them (its proposal left the list out) showed a name and
+       nothing under it. Rather than migrate every such layer, the card shows
+       the place's own readable columns — by the same rule the builder uses
+       (label-rules whyNotOnCard), so the two can never disagree. An owner who
+       chose NONE sent an empty list, and that stands: a name-only card. */
+    if (!loka && !fields.length) fields = healedFields(L);
     fields.forEach(function (fld) {
       var v = props[fld.property];
       // "", "{}", "[]", only commas: nothing to say, so no row for it
@@ -8132,6 +8157,37 @@
     } catch (e) { return []; }
   }
   function soundsFor(L, props) { return soundsHTML(soundLinksFor(L, props)); }
+
+  /* The card's own columns for a layer that reached the viewer with none —
+     and whose owner never chose any (Mithun, 30 Nov 2026: "the cards do not
+     show all the information"). The list is worked out once for the layer,
+     not once a card, because it is a fact about the whole layer; held against
+     the places themselves for the reason the sound column is (SND_COL).
+
+     The rule is the builder's rule, asked of the one shared copy
+     (label-rules cardColumnsOf). Only an upload's own layer: a curated atlas
+     composes its cards by hand, and a layer whose owner sent an empty list
+     chose a name-only card and keeps it. */
+  var CARD_COLS = { id: "", first: null, n: -1, fields: [] };
+  function nobodyChoseCardColumns(L) {
+    return !(L && L.spec && Array.isArray(L.spec.popupColumns));
+  }
+  function healedFields(L) {
+    if (!L || !L.userLayer || !nobodyChoseCardColumns(L)) return [];
+    if (typeof LokaLabelRules === "undefined" || !LokaLabelRules || typeof LokaLabelRules.cardColumnsOf !== "function") return [];
+    var H = keyHost(L), feats = keyFeatures(H);
+    if (!feats.length) return [];
+    if (CARD_COLS.id !== H.id || CARD_COLS.first !== feats[0] || CARD_COLS.n !== feats.length) {
+      CARD_COLS.id = H.id; CARD_COLS.first = feats[0]; CARD_COLS.n = feats.length;
+      var spec = (L && L.popup) || {};
+      try {
+        CARD_COLS.fields = LokaLabelRules.cardColumnsOf(feats, {
+          title: spec.title, titleAlso: spec.titleAlso, source: sourceLine(L)
+        });
+      } catch (e) { CARD_COLS.fields = []; }
+    }
+    return CARD_COLS.fields || [];
+  }
   /* Is this column the one the card PLAYS? Only then may the card leave its
      cell out of the rows below — anything else would lose words nobody can
      reach any other way. A column of mixed media (a photograph here, a

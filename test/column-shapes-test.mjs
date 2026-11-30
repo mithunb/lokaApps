@@ -307,7 +307,16 @@ const families = await E.enrichRows({ rows: town, fields: RULES.wordColumns(town
   callBudget: 24, models: { flash: 'stub', flashLite: 'stub' }, callJSON: soundModel({}) });
 check('"How many families live here?" read from descriptions is reading, and is not retired', [(families.retired || []).length, (families.questions || []).map((q) => q.col)], [0, ['pattern_1']]);
 const useQ = { col: 'pattern_2', question: 'What is there to use?', kinds: kindsNamed(['Seating', 'Play equipment']), columns: ['labels'] };
-const labelsAgain = await E.enrichRows({ rows: loka, fields: lokaFields, title: 'Corners', mode: 'questions', keepQuestions: [useQ], seedSet: [],
+/* The places WEAR the settled answer and the words it cited, as a real atlas's
+   rows do — without them the list rules have no stored evidence to weigh and
+   the check passes without testing anything. */
+const lokaWorn = loka.map((r) => {
+  const seat = String(r.labels || '').includes('stone-bench');
+  return Object.assign({}, r, { pattern_2: seat ? 'Seating' : 'Play equipment', pattern_2_why: seat ? 'stone-bench' : 'play-frame' });
+});
+check('the places really do wear that question\'s answers and its cited words',
+  [lokaWorn.filter((r) => r.pattern_2).length === loka.length, lokaWorn[0].pattern_2_why.length > 0], [true, true]);
+const labelsAgain = await E.enrichRows({ rows: lokaWorn, fields: RULES.wordColumns(lokaWorn), title: 'Corners', mode: 'questions', keepQuestions: [useQ], seedSet: [],
   nameCol: 'loka_name', callBudget: 24, models: { flash: 'stub', flashLite: 'stub' }, callJSON: lokaModel });
 check('a grouping question read from LOKA\'s labels is not retired', [(labelsAgain.retired || []).length, (labelsAgain.questions || []).map((q) => q.col)], [0, ['pattern_2']]);
 
