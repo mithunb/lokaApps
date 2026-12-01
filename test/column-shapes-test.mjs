@@ -44,8 +44,11 @@ const out = await read();
 const lineOf = (o, column) => ((o.columns || []).find((l) => l.column === column) || {}).line || '';
 const habitatQ = (out.questions || []).find((q) => q.question === ASKED.habitat) || { columns: [], counts: [], why: [], categories: [] };
 
-console.log('\n  the sheet, read whole: one question is left, and it is the one that was worth asking');
-check('the reading keeps exactly the habitat question', (out.questions || []).map((q) => q.question), [ASKED.habitat]);
+console.log('\n  the sheet, read whole: the question that was worth asking, and the column that already was one');
+/* main_animal_group is asked as it is written (1 Dec 2026: "Why can't 'Main
+   animal group' be a question?") — see column-questions-test.mjs. */
+check('the reading keeps the habitat question and the plain column beside it',
+  (out.questions || []).map((q) => q.question), [ASKED.main, ASKED.habitat]);
 
 console.log('\n  1. where a place is, is never a question');
 const tc = E.textColumns(rows, fields, { nameCol: 'name', places: KNOWN });
@@ -182,7 +185,9 @@ const evidenced = habitatQ.why.map((w, i) => [w, i]).filter(([w]) => w.length);
 }
 check('the reading stores each answer\'s words exactly as the cell has them', evidenced.every(([w, i]) => w.length === 1 && w[0] === rows[i].habitat), true);
 const shaped = RULES.shapeReading(rows, out.questions || []);
-check('and so does the place', evidenced.every(([, i]) => shaped.rows[i].pattern_1_why === rows[i].habitat), true);
+// whichever number the habitat question wears once the plain column has one of its own
+const habitatCol = Object.keys(shaped.keyLabels).find((c) => shaped.keyLabels[c] === ASKED.habitat);
+check('and so does the place', evidenced.every(([, i]) => shaped.rows[i][habitatCol + '_why'] === rows[i].habitat), true);
 const oldCard = { habitat: 'Dry forest', state: 'West Barrow', animals_heard: 'Sunbird; Brown Hawk Owl', pattern_1: 'Other States', pattern_1_why: 'West, Barrow', pattern_2: 'Sunbird', pattern_2_why: 'Brown, Hawk' };
 check('a value stored the old way is shown as the cell has it — the cited words, never more',
   [IM.whyShown({ keyColumns: { pattern_1: ['habitat', 'state'] } }, oldCard, 'pattern_1'), IM.whyShown({}, oldCard, 'pattern_2')], ['West Barrow', 'Brown Hawk']);

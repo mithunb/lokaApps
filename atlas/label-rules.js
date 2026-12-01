@@ -619,6 +619,93 @@
     });
   }
 
+  /* A plain column that is already a question on this layer (Mithun, 1 Dec
+     2026: "Why can't 'Main animal group' be a question?"). A reading now asks
+     such a column as it is written — the question's answers ARE the column's
+     values — and the map must offer it ONCE: in the questions list, not again
+     as a key of its own under "More on this map".
+
+     Told from the places themselves, so nothing extra has to be stored and a
+     layer read months ago is read the same way: a question naming this column
+     and no other, whose answer on each place is that place's own cell (the
+     answers are stored clipped to forty characters, so the cell is clipped to
+     compare). Returns the question's wording, else "". A question the owner
+     has hidden gives the column its key back. */
+  /* ONE test, for the server's reading and for the map alike: is this
+     question that column, and nothing else? Each condition is there because
+     leaving it out hid a key that should have been offered:
+
+       - it names that column and no other;
+       - the column holds one value a place, not a list;
+       - EVERY place that has an answer wears its own cell, word for word
+         (answers are stored clipped to forty characters, so the cell is
+         clipped to compare). Not "most": a question answered "Riverine"
+         where the column says nothing, which happened to agree with the
+         column on two places out of three hundred, is not that column;
+       - at least two different answers, as any key needs;
+       - and it reaches enough places to be offered in the panel at all
+         (QUESTION_MIN_REACH). A question under that share is on cards only,
+         so the column must keep its own key or the map loses both. */
+  var QUESTION_MIN_REACH = 0.30;        // atlas.js QUESTION_MIN_REACH
+  var LIST_SHARE = 0.4;                 // atlas.js/enrich.js: a list column when this share of cells hold a separator
+  function questionIsTheColumn(layer, key, col, places) {
+    var froms = (layer && layer.keyColumns) || {};
+    var kc = froms[key], list = Array.isArray(kc) ? kc : kc ? [kc] : [];
+    if (list.length !== 1 || String(list[0]) !== String(col)) return false;
+    var rows = Array.isArray(places) ? places : [];
+    if (!rows.length) return false;
+    var at = function (r, c) {
+      var p = (r && r.properties) || r || {};
+      return String(p[c] == null ? "" : p[c]).trim();
+    };
+    /* The column's cell as the reading stored it and as the key counts it
+       (enrich.js columnKeyAnswers, atlas.js unbrace + unquotePiece): a
+       database's "{Nature}" and a sheet's quoted "Birds" are Nature and
+       Birds. Compared raw, such a column was listed twice — once as its
+       question and once as its own key. */
+    var cell = function (r, c) {
+      var raw = ((r && r.properties) || r || {})[c];
+      var t = String(raw == null ? "" : Array.isArray(raw) ? raw.join("; ") : raw).trim();
+      if (/^[\s{}\[\]"',;]*$/.test(t)) return "";
+      if (t.charAt(0) === "{" && t.charAt(t.length - 1) === "}") {
+        var rec = false;
+        try { JSON.parse(t); rec = true; } catch (e) { /* a list, not a record */ }
+        if (!rec) t = t.slice(1, -1).trim();
+      }
+      if (t.length > 1 && t.charAt(0) === '"' && t.charAt(t.length - 1) === '"') t = t.slice(1, -1).replace(/\\"/g, '"');
+      return t.trim();
+    };
+    var held = 0, semi = 0, comma = 0, answered = 0, same = 0, seen = {}, kinds = 0, i, v, a;
+    for (i = 0; i < rows.length; i++) {
+      v = cell(rows[i], col);
+      if (!v) continue;
+      held += 1;
+      if (v.indexOf(";") >= 0) semi += 1;
+      if (v.indexOf(",") >= 0) comma += 1;
+    }
+    if (!held || semi >= held * LIST_SHARE || comma >= held * LIST_SHARE) return false;
+    for (i = 0; i < rows.length; i++) {
+      a = at(rows[i], key);
+      if (!a) continue;
+      answered += 1;
+      if (a.toLowerCase() !== cell(rows[i], col).slice(0, 40).toLowerCase()) return false;
+      same += 1;
+      if (!Object.prototype.hasOwnProperty.call(seen, a.toLowerCase())) { seen[a.toLowerCase()] = 1; kinds += 1; }
+    }
+    return Boolean(same && kinds >= 2 && answered / rows.length >= QUESTION_MIN_REACH);
+  }
+
+  function askedAsAQuestion(layer, col, features) {
+    var labels = (layer && layer.keyLabels) || {};
+    var hidden = (layer && layer.hiddenKeys) || [];
+    var feats = Array.isArray(features) ? features : [];
+    for (var key in labels) {
+      if (!/^pattern_\d+$/.test(key) || !labels[key] || hidden.indexOf(key) >= 0) continue;
+      if (questionIsTheColumn(layer, key, col, feats)) return labels[key];
+    }
+    return "";
+  }
+
   /* ===== What SHAPE a column is: a list, a number, a place on the map =====
      (Mithun, 28 Nov 2026, after a plain sheet of 312 recording sites: a
      "state" column asked as "Which state is this place in?", a list of up to
@@ -1527,6 +1614,8 @@
 
   return {
     isPeopleQuestion: isPeopleQuestion,
+    askedAsAQuestion: askedAsAQuestion,
+    questionIsTheColumn: questionIsTheColumn,
     CARD_MAX: CARD_MAX,
     CARD_NOT_WHY: CARD_NOT_WHY,
     whyNotOnCard: whyNotOnCard,

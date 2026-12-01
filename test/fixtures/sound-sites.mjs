@@ -81,11 +81,22 @@ export const ASKED = {
   rich: 'How rich is the soundscape here?',
   group: 'Which group of animals is this place known for?',
   habitat: 'What kind of habitat is this place?',
+  // the wording the model writes for a column asked as it is written (1 Dec 2026)
+  main: 'What is mainly heard at this place?',
 };
 export function soundModel(log = {}) {
   log.finder = []; log.answers = [];
   return async (model, prompt, schema, o) => {
     if (schema && schema.properties && schema.properties.checks) return { checks: [] };
+    /* The wording for a column asked as it is written: the column's name and
+       its values go in, one question each comes back. Nothing about a place
+       is sent, and the answers are never the model's to change. */
+    if (schema && schema.properties && schema.properties.questions &&
+        schema.properties.questions.items.properties.column) {
+      log.wording = (log.wording || []).concat([prompt]);
+      return { questions: [...prompt.matchAll(/- column "([^"]+)"/g)]
+        .map((m) => ({ column: m[1], question: m[1] === 'main_animal_group' ? ASKED.main : '', noun: '' })) };
+    }
     if (o && o.think) {
       log.finder.push(prompt);
       const one = (prompt.match(/ONE column of its data, called "([^"]+)"/) || [])[1] || '';

@@ -2669,6 +2669,13 @@
           });
         if (ofPeople) return;
       }
+      /* A column the reading asked as it is written is already in the
+         questions list, with its own values as its answers. One entry, not
+         two: it is not offered a second time as a key of its own (shared
+         rule, label-rules.js askedAsAQuestion). */
+      if (!isQuestion && typeof LokaLabelRules !== "undefined" && LokaLabelRules &&
+          typeof LokaLabelRules.askedAsAQuestion === "function" &&
+          LokaLabelRules.askedAsAQuestion(L, col, feats)) return;
       /* A plain column about people or ids (by its name or by its values —
          label-rules.js, the rule the reader applies) is not a key either,
          unless the owner committed it as the marker column themselves. */

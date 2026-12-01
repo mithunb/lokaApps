@@ -59,6 +59,7 @@ import * as QUEUE from '../api/lib/atlas/questions-queue.js';
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RULES = createRequire(import.meta.url)(path.join(REPO, 'atlas', 'reading-rules.js'));
+const LABELS = createRequire(import.meta.url)(path.join(REPO, 'atlas', 'label-rules.js'));
 const DATA_DIR = process.env.LOKA_DATA_DIR || path.join(REPO, 'api', 'data', 'atlas');
 // mirrors api/lib/atlas/jobs.js (DATASETS_ROOT, PRIVATE_ROOT); not imported, because
 // that module, as it loads, clears the working folder of any build it finds running
@@ -221,6 +222,22 @@ async function checkLayer({ dir, slug, title, piece, callJSON, models }) {
     })).filter((r) => r.col),
     kept: askedBefore.map((q) => ({ col: q.col, question: q.question, columns: (q.columns || []).slice(),
       gaveUp: (q.gaveUp || []).slice() })),
+    /* What a FIRST reading of this layer would do today that an older one did
+       not (1 Dec 2026): the plain columns it would ask as they are written,
+       with their own answers. Counted here, never asked of a model and never
+       written — this run only ever takes questions off a map. */
+    wouldAsk: plan.passed.filter((p) => p.asksItself).map((p) => {
+      const a = E.columnKeyAnswers(rows, p.column);
+      return { column: p.column, places: rows.length,
+        reached: a.counts.reduce((n, k) => n + k.count, 0),
+        answers: a.counts.map((k) => ({ name: k.name, places: k.count })) };
+    }),
+    /* And the other half of that change: a key the map shows today under
+       "More on this map" that would stop being listed, because a question
+       already on this layer IS that column (the shared rule). */
+    keysNowHidden: Object.keys(labels).filter((c) => RULES.isQuestionColumn(c) && labels[c])
+      .map((c) => ({ col: c, question: labels[c], column: String((((layer.keyColumns || {})[c]) || [])[0] || '') }))
+      .filter((x) => x.column && LABELS.questionIsTheColumn(layer, x.col, x.column, rows)),
     notes: rules.notes,
   };
 }
@@ -448,6 +465,16 @@ async function main(argv) {
         say('  rested on the model: ' + quoted(n.question) + ' — the counting failed, and the model said ' +
           (n.about ? 'these left-out things ARE what it is about' : 'they are about something else, so it stands'));
       }
+      if (!apply) {
+        for (const w of got.wouldAsk) {
+          say('  would now be asked as written: ' + w.column + ' — ' +
+            w.answers.map((a) => a.name + ' ' + a.places).join(', ') +
+            ' (reaches ' + w.reached + ' of ' + w.places + ' places)');
+        }
+        for (const h of got.keysNowHidden) {
+          say('  no longer a key of its own: ' + h.column + ' — ' + quoted(h.question) + ' is that column');
+        }
+      }
       const cols = got.retire.map((r) => r.col);
       if (apply && cols.length) {
         const bad = piece.halves.map((h) => overlay.whyNotOwn(dir, h.layer.source)).find(Boolean);
@@ -465,7 +492,7 @@ async function main(argv) {
       }
       report.wouldRetire += cols.length;
       mine.layers.push({ id: piece.carrying.id, label: got.label, places: got.places,
-        retire: got.retire, kept: got.kept,
+        retire: got.retire, kept: got.kept, wouldAsk: got.wouldAsk, keysNowHidden: got.keysNowHidden,
         rested: rested.map((n) => ({ question: n.question, about: n.about, measured: n.measured })) });
     }
     if (mine.layers.length) report.atlases.push(mine);

@@ -202,6 +202,39 @@ const unreachable = run(['--only', 'labels-demo-atlas', '--stub', 'unreachable',
 ok('it says the model could not be reached', /model could not be reached/.test(unreachable.out));
 check('and retires nothing', readJSON(jsonAt).wouldRetire, 0);
 
+/* A dry run also says what a FIRST reading would do today that an older one
+   did not: the plain columns it would ask as they are written, and the key
+   that stops being listed because a question already IS that column. */
+console.log('A dry run says which columns would now be asked as written');
+{
+  const { soundSites } = await import('./fixtures/sound-sites.mjs');
+  const sites = soundSites();
+  const sound = { id: 'user-sound', label: 'Sound sites', source: 'user-sound.geojson', type: 'categories',
+    group: 'userdata', popup: { title: 'name', fields: ['name'] },
+    keyLabels: { pattern_1: 'What is mainly heard at this place?' },
+    keyKinds: { pattern_1: ['Birds', 'Mammals', 'Frogs', 'Insects'].map((name) => ({ name, definition: '' })) },
+    keyColumns: { pattern_1: ['main_animal_group'] } };
+  makeAtlas('sound-demo-atlas', { layer: sound,
+    features: sites.map((r) => pointFor(Object.assign({}, r,
+      { pattern_1: r.main_animal_group, pattern_1_why: r.main_animal_group }))) });
+  const sound1 = run(['--only', 'sound-demo-atlas', '--stub', 'no', '--json', jsonAt]);
+  check('it ends well', sound1.code, 0);
+  ok('it names the column, its answers and how far they reach',
+    /would now be asked as written: main_animal_group — Birds 60, Mammals 24, Frogs 24, Insects 12 \(reaches 120 of 120 places\)/.test(sound1.out));
+  ok('and says which key stops being listed on its own',
+    /no longer a key of its own: main_animal_group — .What is mainly heard at this place\?. is that column/.test(sound1.out));
+  const soundReport = readJSON(jsonAt);
+  check('the same in the file a machine reads',
+    [soundReport.atlases[0].layers[0].wouldAsk.map((w) => w.column), soundReport.atlases[0].layers[0].keysNowHidden.map((h) => h.col), soundReport.wouldRetire],
+    [['main_animal_group'], ['pattern_1'], 0]);
+  // and a sheet with no such column says nothing of the kind
+  const species = run(['--only', 'species-demo-atlas', '--stub', 'yes', '--json', jsonAt]);
+  ok('a sheet with no tidy column of its own says nothing of the kind', /would now be asked as written/.test(species.out) === false);
+  const applied2 = run(['--apply', '--only', 'sound-demo-atlas', '--stub', 'no']);
+  ok('and --apply never says it: that run only takes questions off a map',
+    applied2.code === 0 && /would now be asked as written/.test(applied2.out) === false);
+}
+
 console.log('The deoria atlas is never opened');
 const all = run(['--stub', 'no', '--json', jsonAt]);
 check('it ends well — its unreadable places were never read', all.code, 0);
