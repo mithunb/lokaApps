@@ -891,9 +891,11 @@ export function textColumns(rows, fields, { nameCol = '', places = null } = {}) 
          list column — and asked as written it made answers of the pairs. A
          cell is such a pair when a piece of it is another place's whole
          value; a label that merely has a comma in it ("Forest, wet") is not. */
-      const whole = new Set(filled.map((v) => v.trim().toLowerCase()));
-      const mixed = filled.some((v) => {
-        const pieces = v.split(/[;,]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+      // cells as the key reads them: a database's {Activities,Nature} is Activities,Nature
+      const plain = filled.map((v) => unbraceCell(v));
+      const whole = new Set(plain.map((v) => unquotePiece(v).toLowerCase()));
+      const mixed = plain.some((v) => {
+        const pieces = v.split(/[;,]/).map((x) => unquotePiece(x).toLowerCase()).filter(Boolean);
         return pieces.length > 1 && pieces.some((x) => whole.has(x));
       });
       const asksItself = !delim && !mixed && short && !LABELS.isNumberColumn(values) &&

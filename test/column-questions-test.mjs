@@ -340,6 +340,8 @@ console.log('\n  a label is asked however long its words; a sentence is not; a b
     'Recorded at noon along the canal bund where the fishermen keep their boats through the monsoon']), false);
   check('a column that holds two values on a few places is not asked as written (Cubbon Park\'s categories)',
     asks([...Array(17).fill('Nature'), ...Array(10).fill('Others'), 'Civic', 'Civic', 'Activities', 'Activities,Nature', 'Civic,Nature', 'Nature,Civic'], 33), false);
+  check('nor when a database wrote the cells in braces',
+    asks([...Array(17).fill('{Nature}'), ...Array(10).fill('{Others}'), '{Civic}', '{Civic}', '{Activities}', '{Activities,Nature}', '{Civic,Nature}', '{Nature,Civic}'], 33), false);
   check('a label with a comma in it is still a label', asks(['Forest, wet', 'Grassland', 'Wetland', 'Scrub', 'Farmland']), true);
   const layerOf = (cellOf) => {
     const kinds = ['Nature', 'Culture', 'Water'];
