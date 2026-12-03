@@ -338,6 +338,9 @@ console.log('\n  a label is asked however long its words; a sentence is not; a b
   check('three repeated sentences are not a question', asks(['Recorded at dawn beside the old tank where the path turns north towards the village fields',
     'Recorded at dusk under the banyan tree that stands behind the primary school on the main road',
     'Recorded at noon along the canal bund where the fishermen keep their boats through the monsoon']), false);
+  check('a column that holds two values on a few places is not asked as written (Cubbon Park\'s categories)',
+    asks([...Array(17).fill('Nature'), ...Array(10).fill('Others'), 'Civic', 'Civic', 'Activities', 'Activities,Nature', 'Civic,Nature', 'Nature,Civic'], 33), false);
+  check('a label with a comma in it is still a label', asks(['Forest, wet', 'Grassland', 'Wetland', 'Scrub', 'Farmland']), true);
   const layerOf = (cellOf) => {
     const kinds = ['Nature', 'Culture', 'Water'];
     const feats = Array.from({ length: 150 }, (_, i) => ({ properties: { theme: cellOf(kinds[i % 3]), pattern_1: kinds[i % 3] } }));
