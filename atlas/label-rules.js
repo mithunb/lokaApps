@@ -702,8 +702,51 @@
     for (var key in labels) {
       if (!/^pattern_\d+$/.test(key) || !labels[key] || hidden.indexOf(key) >= 0) continue;
       if (questionIsTheColumn(layer, key, col, feats)) return labels[key];
+      if (sortsLikeTheQuestion(key, col, feats)) return labels[key];
     }
     return "";
+  }
+
+  /* ANOTHER COLUMN THAT SORTS THE PLACES THE SAME WAY (Mithun, 4 Dec 2026:
+     "Main animal group and Animal groups are essentially the same question").
+     A list column is coloured by the first thing in each place's list, so
+     "Birds; Mammals" sits under Birds — and when a sheet also has a column of
+     that first thing, which the reading asked as a question, the map offered
+     the same switch twice under two names. A column is that question's key
+     over again when, on the places that hold both, its first value IS the
+     question's answer on nine in ten of them, and the two meet on enough
+     places to count (six — two answers on three places each — and the
+     question's own reach floor). Under that, they sort differently and both
+     are offered. A question the owner hid gives the column its key back. */
+  var SAME_KEY_SHARE = 0.9;
+  function firstPiece(v) {
+    var t = String(v == null ? "" : Array.isArray(v) ? v.join("; ") : v).trim();
+    if (/^[\s{}\[\]"',;]*$/.test(t)) return "";
+    if (t.charAt(0) === "{" && t.charAt(t.length - 1) === "}") {
+      var rec = false;
+      try { JSON.parse(t); rec = true; } catch (e) { /* a list */ }
+      if (!rec) t = t.slice(1, -1).trim();
+    }
+    t = t.split(/[;,]/)[0].trim();
+    if (t.length > 1 && t.charAt(0) === '"' && t.charAt(t.length - 1) === '"') t = t.slice(1, -1);
+    return t.trim().slice(0, 40).toLowerCase();
+  }
+  function sortsLikeTheQuestion(key, col, places) {
+    if (/^pattern_\d+/.test(String(col))) return false;
+    var rows = Array.isArray(places) ? places : [];
+    if (!rows.length) return false;
+    var answered = 0, both = 0, agree = 0, kinds = {}, n = 0, i, p, a, v;
+    for (i = 0; i < rows.length; i++) {
+      p = (rows[i] && rows[i].properties) || rows[i] || {};
+      a = String(p[key] == null ? "" : p[key]).trim().toLowerCase();
+      if (!a) continue;
+      answered += 1;
+      v = firstPiece(p[col]);
+      if (!v) continue;
+      both += 1;
+      if (v === a) { agree += 1; if (!kinds[a]) { kinds[a] = 1; n += 1; } }
+    }
+    return both >= 6 && n >= 2 && answered / rows.length >= QUESTION_MIN_REACH && agree / both >= SAME_KEY_SHARE;
   }
 
   /* ===== What SHAPE a column is: a list, a number, a place on the map =====

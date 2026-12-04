@@ -194,7 +194,9 @@ const offered = (L, list) => lib.computeKeyOptions(L, pins(list)).filter((o) => 
   check('the column is not offered as a key of its own', LABELS.askedAsAQuestion(L, 'main_animal_group', feats), ASKED.main);
   check('…and the panel agrees: the question is there, the column is not',
     [offered(L, shaped.rows).includes(mainCol), offered(L, shaped.rows).includes('main_animal_group')], [true, false]);
-  check('another plain column still is', LABELS.askedAsAQuestion(L, 'animal_groups', feats), '');
+  // its list puts each place's main group first, so it sorts the map the same way (Mithun, 4 Dec 2026)
+  check('the list column whose first group is the main group is that question again', LABELS.askedAsAQuestion(L, 'animal_groups', feats), ASKED.main);
+  check('a column that sorts another way still is a key', LABELS.askedAsAQuestion(L, 'gear', feats), '');
   check('and a question the owner hid gives the column back',
     offered(Object.assign({ hiddenKeys: [mainCol] }, L), shaped.rows).includes('main_animal_group'), true);
 }
@@ -352,6 +354,24 @@ console.log('\n  a label is asked however long its words; a sentence is not; a b
   check('a sheet\'s quoted "Nature" is too', layerOf((k) => '"' + k + '"'), 'What is this place about?');
   check('a plain cell still is', layerOf((k) => k), 'What is this place about?');
   check('and a cell that says something else is not', layerOf((k) => k === 'Water' ? 'River' : k), '');
+}
+
+console.log('\n  a list column whose first entry is a question\'s answer is that question again (Mithun, 4 Dec 2026)');
+{
+  const MAIN = ['Birds', 'Frogs', 'Mammals', 'Insects'];
+  const feats = Array.from({ length: 75 }, (_, i) => {
+    const m = MAIN[i % 4];
+    return { properties: { main_animal_group: m, pattern_1: m,
+      animal_groups: i % 7 === 0 ? m + '; Insects' : m, habitat: ['Forest', 'Farmland', 'Wetland'][i % 3] } };
+  });
+  const L = { keyLabels: { pattern_1: 'What main animal group is heard here?' }, keyColumns: { pattern_1: ['main_animal_group'] } };
+  check('"Animal groups" (Birds; Insects …) is not offered beside "Main animal group"', LABELS.askedAsAQuestion(L, 'animal_groups', feats), 'What main animal group is heard here?');
+  check('the column the question was read from is not either', LABELS.askedAsAQuestion(L, 'main_animal_group', feats), 'What main animal group is heard here?');
+  check('a column that sorts the places another way is still offered', LABELS.askedAsAQuestion(L, 'habitat', feats), '');
+  check('a question the owner hid gives both columns their keys back',
+    [LABELS.askedAsAQuestion(Object.assign({ hiddenKeys: ['pattern_1'] }, L), 'animal_groups', feats)], ['']);
+  const loose = feats.map((f, i) => ({ properties: Object.assign({}, f.properties, { animal_groups: i % 3 ? f.properties.animal_groups : 'Fish' }) }));
+  check('agreeing on two places in three is not the same key', LABELS.askedAsAQuestion(L, 'animal_groups', loose), '');
 }
 
 console.log('\n  ' + pass + ' passed, ' + fail + ' failed');
