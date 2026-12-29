@@ -28,7 +28,7 @@ adjust the `SCRATCH` / `OUT` paths at the top of each before re-running, and
 | Script | Produces |
 |---|---|
 | `build_boundaries.py` | `districts.geojson` (3), `blocks.geojson` (49, crop matrix + narrative joined via a block-name alias table) |
-| `build_villages.py`   | `villages.geojson` (5 Cluster-1 villages, resolved to exact LGD identities), `clusters.geojson` (convex-hull boundary) |
+| `build_villages.py`   | `villages.geojson` (the 20 survey villages in 4 clusters, each pinned by its `vil_lgd` code so a re-run cannot drift), `clusters.geojson` (4 outlines, each the union of its villages' own LGD boundaries, lightly closed — not a hull, because clusters 1 and 2 are interleaved). Takes the parquet path as its one argument. |
 | `build_valuechain.py` | `valuechain.geojson` (sugar mills + distilleries; India Glycols from VEDAS, Bajaj from pincode 274703, others geocoded) |
 | `build_eco.py`        | `rivers.geojson`, `basin.geojson`, `wetlands.geojson`, `floodplain.geojson` (NDEM patches buffer-merged into zones), `canals.geojson`, `agro_zones.geojson` — all clipped to the region bbox |
 | `build_lulc.py`       | `lulc.png` + `lulc.json` (WorldCover, colorized, clipped to the districts, ~60 m, as a MapLibre image overlay) |

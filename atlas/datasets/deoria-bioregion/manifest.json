@@ -178,9 +178,20 @@
     {
       "id": "clusters", "group": "base", "type": "fill", "source": "clusters.geojson",
       "label": "Survey clusters", "default": true,
-      "paint": { "fillColor": "#A6522F", "fillOpacity": 0.12, "outlineColor": "#A6522F", "outlineWidth": 2.4, "outlineDash": [2, 1.5] },
-      "label_text": { "property": "name", "size": 13, "color": "#7E3B1F", "haloColor": "#ffedd5", "haloWidth": 1.6 },
-      "legend": [{ "color": "#A6522F", "label": "Confirmed cluster (5 villages)", "shape": "dashed" }],
+      "info": "Each cluster is drawn as the areas of its survey villages, from the official village boundaries.",
+      "paint": {
+        "fillColor": ["match", ["get", "cluster"], 1, "#B7791F", 2, "#6B5B95", 3, "#4F7A4A", 4, "#B4483E", "#A6522F"],
+        "fillOpacity": 0.22,
+        "outlineColor": ["match", ["get", "cluster"], 1, "#B7791F", 2, "#6B5B95", 3, "#4F7A4A", 4, "#B4483E", "#A6522F"],
+        "outlineWidth": 1.6
+      },
+      "label_text": { "property": "name", "size": 13, "color": "#3b2a1f", "haloColor": "#ffedd5", "haloWidth": 1.6 },
+      "legend": [
+        { "color": "#B7791F", "label": "Cluster 1 · 4 villages" },
+        { "color": "#6B5B95", "label": "Cluster 2 · 6 villages" },
+        { "color": "#4F7A4A", "label": "Cluster 3 · 5 villages" },
+        { "color": "#B4483E", "label": "Cluster 4 · 5 villages" }
+      ],
       "popup": { "title": "name", "fields": [
         { "label": "District", "property": "district" },
         { "label": "Block", "property": "block" },
@@ -207,13 +218,28 @@
     {
       "id": "villages", "group": "base", "type": "marker", "source": "villages.geojson",
       "label": "Survey villages", "default": true,
-      "marker": { "color": "#A6522F", "ring": true },
-      "cluster": { "belowZoom": 10.8, "label": "Cluster 1" },
+      "markerBy": "cluster_name",
+      "markers": {
+        "Cluster 1": { "color": "#B7791F", "ring": true },
+        "Cluster 2": { "color": "#6B5B95", "ring": true },
+        "Cluster 3": { "color": "#4F7A4A", "ring": true },
+        "Cluster 4": { "color": "#B4483E", "ring": true }
+      },
+      "markerDefault": { "color": "#A6522F", "ring": true },
+      "cluster": { "belowZoom": 9.6, "label": "Survey villages" },
       "label_text": { "property": "name" },
-      "legend": [{ "color": "#A6522F", "label": "Survey village", "shape": "dot" }],
-      "popup": { "title": "name", "subtitle": "Cluster 1 survey village", "fields": [
+      "legend": [
+        { "color": "#B7791F", "label": "Cluster 1", "shape": "dot" },
+        { "color": "#6B5B95", "label": "Cluster 2", "shape": "dot" },
+        { "color": "#4F7A4A", "label": "Cluster 3", "shape": "dot" },
+        { "color": "#B4483E", "label": "Cluster 4", "shape": "dot" }
+      ],
+      "popup": { "title": "name", "subtitleProperty": "cluster_label", "fields": [
         { "label": "Block", "property": "block" },
-        { "label": "LGD village", "property": "matched" } ] }
+        { "label": "Gram panchayat", "property": "gram_panchayat" },
+        { "label": "Area type", "property": "area_type" },
+        { "label": "Name in the official record", "property": "matched" },
+        { "label": "To confirm", "property": "note" } ] }
     },
     {
       "id": "labels", "group": "base", "type": "raster", "default": true,
