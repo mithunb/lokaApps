@@ -783,7 +783,12 @@
     function around(no) {
       var f = ((api.data(X.id) || {}).features || [])[+no];
       if (!f || !f.geometry) return;
-      if (api.onPhone()) { api.closeCard(); api.setSheet("peek"); }
+      /* The list below is about to be rebuilt, and a place's card is
+         standing over it at EVERY width now (card-mode) — so the card goes
+         first, or the reader is left looking at a card while the list it
+         hides changes underneath. Only the sheet's height is a phone's. */
+      api.closeCard();
+      if (api.onPhone()) api.setSheet("peek");
       if (api.centreOn) api.centreOn(f.geometry.coordinates);
     }
 

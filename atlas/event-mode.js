@@ -815,7 +815,9 @@
       if (state.ready) renderList();
     }
     function showResults() {
-      if (state.search && api.onPhone()) { api.closeCard(); api.setSheet("full"); }
+      // the results replace the list a card is standing over, at every
+      // width (card-mode); only the sheet's height is a phone's
+      if (state.search) { api.closeCard(); if (api.onPhone()) api.setSheet("full"); }
     }
     function sessionHits(props, ql) {
       return sessionsOf(props).filter(function (s) {
@@ -949,7 +951,8 @@
       choose(want || first || CATS.filter(function (c) { return c.id !== "venues"; }).map(function (c) { return c.id; })[0]);
       // a phone's card gives the sheet back to the list it came from
       // the list peeks so the map shows what is near (two heights, 23 Oct 2026)
-      if (api.onPhone()) { api.closeCard(); api.setSheet("peek"); }
+      api.closeCard();
+      if (api.onPhone()) api.setSheet("peek");
       renderList();
       frameAround();
     }

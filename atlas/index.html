@@ -295,12 +295,42 @@
       background:rgba(253,252,248,.95); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
       border:1px solid var(--color-border); border-radius:var(--radius-md); box-shadow:var(--shadow-md); }
 
+    /* ---- the key, on the map (wide screen) ----
+       What the colours mean belongs beside the colours, not only in a list a
+       reader may have scrolled past: a strip at the map's top edge names the
+       question in a few words and shows each answer's own mark. atlas.js
+       fills it from the panel's own open key rows (syncMapKey), so the two
+       can never disagree, and hides it when nothing colours the map. The
+       phone keeps its sheet, where the same rows are already in reach. */
+    .atlas-mapkey { display:none; }
+    @media (min-width:721px){
+      .atlas-mapkey { position:absolute; z-index:4; top:8px; left:calc(var(--panel-w, 400px) + 1.5rem);
+        display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .85rem;
+        width:max-content; max-width:calc(100% - var(--panel-w, 400px) - 5.5rem);
+        padding:.4rem .75rem; pointer-events:none;
+        background:rgba(253,252,248,.95); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+        border:1px solid var(--color-border); border-radius:var(--radius-md); box-shadow:var(--shadow-md); }
+      .atlas-mapkey[hidden] { display:none; }
+      .mapkey-q { font-family:var(--font-display); font-size:var(--t-control); font-weight:var(--weight-display);
+        line-height:1.25; color:var(--color-text-primary); }
+      .mapkey-item { display:inline-flex; align-items:center; gap:.3rem; font-size:var(--t-meta);
+        line-height:1.3; color:var(--color-text-secondary); }
+      .mapkey-item .leg-sat { width:14px; height:14px; }
+      .mapkey-item .leg-icon { width:14px; height:14px; }
+      .mapkey-more { font-size:var(--t-label); color:var(--color-text-muted); }
+      /* two layers both coloured: a hairline between their keys */
+      .mapkey-sep { width:1px; align-self:stretch; min-height:1.1em; background:var(--color-divider); }
+    }
+
     /* ---- control widget ---- */
-    /* The shelf is docked, not floating (Mithun, 25 Oct 2026): flush to the
-       map's left edge, from under the header to the bottom, solid Surface,
-       one hairline on its inner edge, no corners and no shadow. 400px on a
-       laptop; on a narrower wide screen it gives way (never below the old
-       312px) so a card docked at the right still has the map between them.
+    /* The shelf's base form (Mithun, 25 Oct 2026): flush to the map's left
+       edge, from under the header to the bottom, solid Surface, one hairline
+       on its inner edge, no corners and no shadow. On an atlas filling the
+       page (html.atlas-full) it floats on the map instead since 29 Dec 2026
+       — a 10px margin, the page's corner, the lifted shadow — see the
+       wide-screen block further down; this rule is what it starts from.
+       400px on a laptop; on a narrower wide screen it gives way (never below
+       the old 312px) so the map beside it is still a map.
        The map frames its places to the right of it (viewPadding measures
        it). It folds to a small "Map layers" head when the map is what you
        want (see below), and folded it floats again. */
@@ -314,12 +344,97 @@
     /* the phone sheet's own pieces of the head — the grabber band, the layer's
        name under "LAYERS", LOKA's badge, the filter line — are not there on
        a wide screen */
-    .sheet-grip, .sheet-layer, .loka-badge.loka-badge-head, .sheet-filter, .sheet-card { display:none; }
+    .sheet-grip, .sheet-layer, .loka-badge.loka-badge-head, .sheet-filter { display:none; }
+    /* the card is in the panel's markup on every screen, and shown only while
+       a place is open (.card-mode) — the phone's sheet and, since 29 Dec 2026,
+       the wide screen's panel both */
+    .sheet-card { display:none; }
     .panel-head-row { display:flex; align-items:center; gap:.45rem; min-width:0; flex:1 1 auto; }
     .sheet-who { display:flex; align-items:center; gap:.45rem; min-width:0; flex:1 1 auto; }
     @media (min-width:721px){
       /* folded: the shelf stops being a column and becomes its own head */
       .atlas-panel.collapsed { bottom:auto; }
+      /* ---- a place opens IN the panel (wide screen) ----
+         A card used to float over the map at the right, covering the map it
+         was about and leaving the panel's list of questions half-read behind
+         it. Now the card takes the panel over, exactly as it takes the sheet
+         over on a phone, and one plain way back — "‹ Back to the questions" —
+         puts the list back as it was: same scroll, same open question, same
+         search text, because nothing was rebuilt, only hidden. */
+      /* Everything the panel was showing steps aside — including the chip
+         rows Event and Explore put straight into the panel above the list
+         (.ev-chips, .ev-subchips), which would otherwise hang over the
+         card as if they belonged to it. */
+      .atlas-panel.card-mode .panel-head,
+      .atlas-panel.card-mode > .ctl-search,
+      .atlas-panel.card-mode > .ev-chips,
+      .atlas-panel.card-mode > .ev-subchips,
+      .atlas-panel.card-mode .sheet-body { display:none; }
+      .atlas-panel.card-mode .sheet-card { display:flex; flex-direction:column; flex:1 1 auto; min-height:0; }
+      /* a place opened while the panel was folded away unfolds it for the
+         card alone: a card inside a "Map layers" pill would be unreadable,
+         and Back folds it straight back, .collapsed never having been touched */
+      .atlas-panel.collapsed.card-mode { width:clamp(19.5rem, 36%, 400px); bottom:8px; }
+      .atlas-panel.card-mode .sheet-card-head { display:flex; align-items:center; gap:.4rem; flex:0 0 auto;
+        padding:.5rem .55rem .35rem .6rem; }
+      .atlas-panel.card-mode .sheet-card-back { display:inline-flex; align-items:center; gap:.2rem;
+        min-height:32px; padding:.2rem .4rem .2rem .2rem; font:inherit; font-size:var(--t-control); font-weight:700;
+        color:var(--color-leaf-deep); background:none; border:0; border-radius:var(--radius-md); cursor:pointer; }
+      .atlas-panel.card-mode .sheet-card-back svg { width:18px; height:18px; }
+      .atlas-panel.card-mode .sheet-card-back:hover { background:var(--color-leaf-tint); }
+      .atlas-panel.card-mode .sheet-card-back:focus-visible,
+      .atlas-panel.card-mode .sheet-card-close:focus-visible { outline:2px solid var(--color-leaf); outline-offset:2px; }
+      .atlas-panel.card-mode .sheet-card-close { margin-left:auto; flex:0 0 auto; width:32px; height:32px; padding:0;
+        display:inline-flex; align-items:center; justify-content:center;
+        border:1px solid var(--color-border); border-radius:var(--radius-md);
+        background:var(--color-page); color:var(--color-text-muted); cursor:pointer; }
+      .atlas-panel.card-mode .sheet-card-close:hover { color:var(--color-text-primary); background:var(--color-surface-alt); }
+      .atlas-panel.card-mode .sheet-card-close svg { width:16px; height:16px; }
+      .atlas-panel.card-mode .sheet-card-body { flex:1 1 auto; min-height:0; overflow-y:auto; scrollbar-width:thin;
+        padding:0 .9rem 1rem; }
+      .atlas-panel.card-mode .sheet-card-body .pop { padding:0; max-height:none; overflow:visible;
+        background:none; border:0; box-shadow:none; }
+      .atlas-panel.card-mode .sheet-card-body .pop-title { font-size:var(--t-section); padding-right:0; }
+
+      /* ---- the panel reads at arm's length (wide screen) ----
+         The panel was set at the sizes a phone's sheet needs, on a screen
+         three times the size: the question colouring the map was 12.8px,
+         its answers 12.8px, and the ⓘ beside an answer was a 17px target.
+         A wide screen has the room, so the question on the map is the
+         panel's headline in the title's own face, its answers read at body
+         size, and every small print is at least 14px. Three tokens, kept
+         beside the page's own, so the sizes are named rather than typed
+         into a dozen rules. */
+      .atlas-panel { --t-key-head:1.35rem; --t-key-row:1rem; --t-key-help:.875rem; }
+      .atlas-panel .key-entry.open > .key-toggle .key-head {
+        font-family:var(--font-display); font-size:var(--t-key-head); font-weight:var(--weight-display);
+        line-height:1.25; letter-spacing:-.01em; }
+      .atlas-panel .key-entry > .key-toggle .key-tname { font-size:var(--t-key-row); }
+      .atlas-panel .key-body button.key-answer { font-size:var(--t-key-row); min-height:34px; }
+      .atlas-panel .key-body button.key-answer .leg-n { font-size:var(--t-key-help); }
+      .atlas-panel .key-asked, .atlas-panel .key-reach, .atlas-panel .key-flat,
+      .atlas-panel .key-fold, .atlas-panel .key-only, .atlas-panel .key-note,
+      .atlas-panel .lbl-full, .atlas-panel .key-answer-more { font-size:var(--t-key-help); }
+      /* the ⓘ beside an answer or a shortened name: a 28px target, the mark
+         itself unchanged, the box overhanging so the row keeps its width */
+      .atlas-panel .lbl-info { width:28px; height:28px; padding:0; margin:-4px -2px -4px .1rem;
+        border-radius:50%; vertical-align:-8px; }
+      .atlas-panel .lbl-info svg { width:15px; height:15px; }
+      /* The same sizes for the questions list the MODES draw (insight-mode.js,
+         which Event, Explore, Insight and Field all share): a different set of
+         class names for the same three things — the question on the map, its
+         answers, and the small print under them. The small print is raised in
+         one move, by lifting the panel's own --t-meta: insight's rules all
+         read that token, so every "from 88% of tags", caveat and ⓘ note comes
+         up to 14px together, with no rule fighting another. */
+      .atlas-panel { --t-meta:.875rem; }
+      .atlas-panel .in-qt { font-size:1.05rem; }
+      .atlas-panel .in-q.open .in-qt { font-family:var(--font-display); font-weight:var(--weight-display);
+        font-size:var(--t-key-head); line-height:1.25; letter-spacing:-.01em; }
+      .atlas-panel .in-q.open .in-qt > span:first-child { text-wrap:balance; }
+      .atlas-panel .in-q.open .in-qt .in-chev { font-family:var(--font-body); font-weight:400; font-size:.85rem; }
+      .atlas-panel .in-ans-row, .atlas-panel .in-ans .in-nm { font-size:var(--t-key-row); }
+      .atlas-panel .in-info-btn { width:28px; height:28px; font-size:.85rem; }
     }
     /* The bar is the phone's form of the panel. On a wide screen the rail is
        the panel, and the bar is not merely invisible — it is not there, so it
@@ -370,8 +485,8 @@
     .map-style-btn.on { background:var(--color-leaf); border-color:var(--color-leaf); color:#fff; }
     .map-style-btn:focus-visible { outline:2px solid var(--color-leaf); outline-offset:2px; }
     .map-style-btn[aria-expanded="true"] { background:var(--color-surface); color:var(--color-leaf-deep); }
-    /* the card docks at the right on a wide screen: the button steps left of it */
-    @media (min-width:721px){ .atlas-stage.card-docked .map-style-btn { right:356px; } }
+    /* nothing docks at the map's right any more (a place opens in the panel),
+       so the button keeps its corner whatever is open */
     .map-style-scrim { position:absolute; inset:0; z-index:7; background:rgba(36,33,29,.18); }
     .map-style-scrim[hidden] { display:none; }
     .map-style-pop { position:absolute; top:60px; right:8px; z-index:8; width:min(20rem, calc(100% - 16px));
@@ -1567,45 +1682,44 @@
        credits are never under it. Folded, the head floats where it always
        did, 8px in, on the panel's old materials, and the credit goes back. */
     @media (min-width:721px){
-      .atlas-full .atlas-stage.has-strip .atlas-panel { top:0; }
-      .atlas-full .atlas-panel { bottom:0; }
+      /* ---- the panel floats on the map (29 Dec 2026) ----
+         Docked flush to the map's left edge, the panel cut the map in two:
+         a column of controls and what was left. Floating — a hand's width
+         of margin all round, the page's large corner and the lifted
+         shadow — the map runs full-bleed behind it and reads as one map
+         with a card of questions laid on it. The gap is one number,
+         --panel-gap, and the toolbar, the key strip and the credit line
+         all measure from the panel's own width plus it, so nothing lands
+         underneath. Folded, the head floats exactly where it always did. */
+      .atlas-full .atlas-stage { --panel-gap:10px; }
+      .atlas-full .atlas-stage.has-strip .atlas-panel,
+      .atlas-full .atlas-panel { top:var(--panel-gap, 10px); bottom:var(--panel-gap, 10px); left:var(--panel-gap, 10px);
+        border:1px solid var(--color-border); border-radius:var(--radius-lg); box-shadow:var(--shadow-lg); }
       .atlas-full .atlas-stage .atlas-panel.collapsed { top:8px; left:8px; background:rgba(253,252,248,.95);
         border:1px solid var(--color-border); border-radius:var(--radius-md); box-shadow:var(--shadow-lg); }
-      .atlas-full .atlas-stage:has(> #atlas-panel:not(.collapsed)) .map-attrib { left:calc(var(--panel-w, 400px) + 8px); }
+      /* the toolbar, the key strip and the credit line keep the same gap from
+         the panel's right edge as the panel keeps from the map's */
+      .atlas-full .atlas-strip { left:calc(var(--panel-w, 400px) + var(--panel-gap, 10px) * 2 + 4px);
+        max-width:calc(100% - var(--panel-w, 400px) - var(--panel-gap, 10px) * 2 - 60px); }
+      .atlas-full .atlas-mapkey { left:calc(var(--panel-w, 400px) + var(--panel-gap, 10px) * 2 + 4px);
+        max-width:calc(100% - var(--panel-w, 400px) - var(--panel-gap, 10px) * 2 - 72px); }
+      .atlas-full .atlas-stage:has(> #atlas-panel:not(.collapsed)) .map-attrib { left:calc(var(--panel-w, 400px) + var(--panel-gap, 10px) * 2 + 4px); }
       .atlas-full .atlas-stage:has(> #atlas-panel:not(.collapsed)) .map-attrib:not(.folded) { max-width:calc(100% - var(--panel-w, 400px) - 9rem); }
-      /* and while a card is docked at the right, it stops short of the card */
-      .atlas-full .atlas-stage.card-docked:has(> #atlas-panel:not(.collapsed)) .map-attrib:not(.folded) {
-        max-width:calc(100% - var(--panel-w, 400px) - 364px); }
-      /* ---- the place card, docked at the right ----
-         Beside its pin the card opened wherever the pin was — under the
-         toolbar, off the bottom, half out of the frame — and a reader had
-         to hunt for it each time. Now every card opens in one place: a
-         panel down the right side of the map, under the header's row and
-         clear of the badge, as tall as it needs to be up to that, with its
-         own scroll. The map pans its pin clear of the card (see
-         keepClearOfCard), and the pin keeps its Sindoor mark, so the card
-         and the place are still one thing in two places. The tip goes:
-         a docked card points at nothing. The same !important as the phone
-         rule, for the same reason: the map library writes max-width and
-         transform straight onto the element. */
-      /* --card-top is 8px unless the toolbar would sit under the card (a
-         900px screen: drawer, toolbar and card do not share one row), when
-         atlas.js sets it to just below the toolbar (see openPopup) */
-      .atlas-stage .atlas-popup.maplibregl-popup {
-        position:absolute; top:var(--card-top, 8px); right:8px; bottom:auto; left:auto;
-        width:340px; max-width:none !important; transform:none !important;
-        max-height:calc(100% - var(--card-top, 8px) - 44px); display:flex; flex-direction:column; align-items:stretch; }
-      /* it arrives from the right edge, the way a drawer would */
+      /* ---- where a place's card goes on a wide screen ----
+         It used to dock at the map's right: a 340px panel over the map,
+         covering the very places it was about, with the question list left
+         half-read behind it. Since 29 Dec 2026 the card opens IN the panel
+         instead (.atlas-panel.card-mode, above), the way it already did in
+         the sheet on a phone — one card, one place to look, and the whole
+         map free. Nothing docks at the right any more, so the zoom buttons,
+         the scale, the credit line and the map button keep their places. */
+      /* the card slides in where the list was */
       @keyframes card-in { from { opacity:0; transform:translateX(14px); } to { opacity:1; transform:none; } }
-      .atlas-stage .atlas-popup .maplibregl-popup-tip { display:none; }
-      .atlas-stage .atlas-popup .maplibregl-popup-content { width:100%; flex:0 1 auto; min-height:0; overflow-y:auto; scrollbar-width:thin;
-        animation:card-in .22s cubic-bezier(.22,1,.36,1); }
-      .atlas-stage .atlas-popup .pop { max-height:none; overflow:visible; }
-      /* the zoom buttons and the scale step left while a card is docked */
-      .atlas-full .maplibregl-ctrl-bottom-right { transition:right .22s cubic-bezier(.22,1,.36,1); }
-      .atlas-full .atlas-stage.card-docked .maplibregl-ctrl-bottom-right { right:348px; }
+      .atlas-panel.card-mode .sheet-card { animation:card-in .22s cubic-bezier(.22,1,.36,1); }
       /* folded: the head alone is the "Layers · N" button */
       .atlas-full .atlas-panel.collapsed { bottom:auto; width:auto; }
+      /* …unless a place is open in it, when it is a card, full height */
+      .atlas-full .atlas-panel.collapsed.card-mode { bottom:var(--panel-gap, 10px); width:clamp(19.5rem, 36%, 400px); }
     }
     .atlas-panel.collapsed .panel-head { border-bottom:none; padding:.5rem .8rem; }
     .panel-icon { width:15px; height:15px; flex:0 0 auto; color:var(--color-leaf); display:none; }
@@ -1801,7 +1915,6 @@
     .atlas-embed-site .embed-open[hidden] { display:none; }
     @media (min-width:721px){
       .atlas-embed-site .map-style-btn { top:52px; }
-      .atlas-embed-site .atlas-stage.card-docked .embed-open { right:356px; }
     }
     @media (max-width:720px){
       /* the phone's search band stops short of the link */
@@ -2295,6 +2408,14 @@
         <div class="sheet-card-body" id="sheet-card-body"></div>
       </div>
     </aside>
+    <!-- The key for whatever colours the map, on the map itself (wide screens
+         only): the question in a few words and its answers' own marks.
+         atlas.js fills it from the panel's rendered key rows (syncMapKey) and
+         hides it again when no question is on, so there is one key, said
+         twice over — never two keys that can disagree. A screen reader is
+         not read it: every word of it is already in the panel, in reach and
+         in order, so aria-hidden keeps the key from being heard twice. -->
+    <div class="atlas-mapkey" id="atlas-mapkey" aria-hidden="true" hidden></div>
     <!-- Bottom-left of the map: one pill — the ⓘ that opens About & sources,
          and the showing base map's own credit beside it. On a phone the
          credit folds to the ⓘ once the map is first moved (atlas.js). -->

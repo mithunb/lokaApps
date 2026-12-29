@@ -1533,8 +1533,19 @@
     ".in-key[data-folded=\"1\"] .in-key-l{display:none}",
     // Research mode's blocks, one per ticked question, in tick order: side by side where there is room, a column on a phone
     ".in-keys{display:flex;gap:.4rem;flex-wrap:wrap;align-items:flex-start;max-width:100%}",
-    // a wide screen: clear of the layers button and of a place's card docked at the right
-    "@media (min-width:721px){.atlas-stage>.in-chips{right:auto;max-width:calc(100% - var(--in-left,24px) - 420px)}}",
+    /* A wide screen: the key is a strip at the map's top edge, beside the
+       panel (--in-left is the panel's right edge plus a gap, measured in
+       renderChips; folded away, it is the left margin). It stops short of
+       the round map button at the top-right. Nothing docks at the right any
+       more — a place's card opens in the panel — so the room that used to
+       be kept clear for one is now just that button's. The chip is set
+       a size up here: this is the only decoder of the colours a reader
+       looking at the map can see. */
+    "@media (min-width:721px){.atlas-stage>.in-chips{right:auto;max-width:calc(100% - var(--in-left,24px) - 72px)}" +
+      ".in-chip.in-tiny{max-width:none;max-height:none;overflow:visible;padding:.45rem .8rem;font-size:var(--t-meta,.8rem)}" +
+      ".in-tiny-q{font-family:var(--font-display,Georgia,serif);font-weight:700;font-size:var(--t-control,.95rem);line-height:1.25}" +
+      ".in-tiny-a{margin-top:.25rem}" +
+      ".in-tiny-i{font-size:var(--t-meta,.8rem);margin-right:.8rem}.in-tiny-i .in-sw{width:10px;height:10px}}",
     /* A phone: the chips stand in a column at the map's foot, the key lowest
        and the chosen answer's chip above it (never wrapped under the key),
        lifted over the strip the credits button (ⓘ) and the LOKA badge share,
@@ -1917,11 +1928,13 @@
         }
       };
     }
-    /* Desktop: the map's "Coloured by" key says nothing the open Insights
-       panel does not already say, so it stands down while the panel is open
-       and comes back the moment it is folded. A phone's sheet is closed
-       while you look at the map, so its key always stands (Mithun, 7 Nov
-       2026). */
+    /* Is the panel standing open on a wide screen? It used to mean "draw no
+       key at all" — the open panel said it. Since 29 Dec 2026 it means the
+       map gets the TINY chip instead of the fuller key: a reader watching
+       the colours should not have to look back at the panel to read them,
+       and while a place's card is open the panel is not saying it anyway.
+       Folded away, the panel is not there to read, and the fuller key with
+       its counts stands in the room the fold just freed. */
     function hideKeyOnDesktop() {
       if (typeof document === "undefined" || api.onPhone()) return false;
       var panel = document.getElementById("atlas-panel");
@@ -1944,7 +1957,17 @@
       if (state.research) return researchChipsHTML();
       var st = state.open && Q().byCol[state.open];
       if (!st) return '<span class="in-chip"><span class="in-chip-t">Open a question to colour the map</span></span>';
-      var h = api.onPhone() ? tinyChipHTML(st) : hideKeyOnDesktop() ? "" : keyHTML(st);
+      /* The key is on the map at every width (29 Dec 2026). While the panel
+         stands open — a phone's sheet, or a wide screen's side panel — the
+         map gets the TINY chip: the question in a few words and every
+         answer as a dot with its name, wrapping, at the map's top edge
+         beside the panel. It used to say nothing at all on a wide screen,
+         on the grounds that the open panel said it; but a reader looking at
+         the colours was then looking away from the only thing that decoded
+         them, and with a place's card open the panel is not saying it at
+         all. Folded away, the panel is not there to read and the map has
+         the room, so the fuller key with its counts stands instead. */
+      var h = (api.onPhone() || hideKeyOnDesktop()) ? tinyChipHTML(st) : keyHTML(st);
       var f = state.filter;
       if (f) {
         var fs = Q().byCol[f.col], a = fs && fs.answers.filter(function (x) { return x.key === f.ans; })[0];
@@ -1964,10 +1987,20 @@
       // picked answer's chip above the key) never turns the blocks' own order round
       var blocks = hideKeyOnDesktop() ? null : researchKeyHTML();
       var h = blocks === null ? "" : blocks ? '<div class="in-keys">' + blocks + "</div>" : '<span class="in-chip"><span class="in-chip-t">Tick a question to colour the map</span></span>';
-      // a phone (Research mode is not offered below 600px; a small tablet may still reach it): the tiny chip of the first ticked question
-      if (api.onPhone()) {
-        var first = state.ticks.filter(function (c) { return !!Q().byCol[c]; })[0];
-        h = first ? tinyChipHTML(Q().byCol[first]) : '<span class="in-chip"><span class="in-chip-t">Tick a question to colour the map</span></span>';
+      /* The panel open (a phone's sheet, or a wide screen's side panel):
+         the tiny chip of the first ticked question, the same key the
+         default view shows there. Research mode is not offered below
+         600px; a small tablet may still reach it. */
+      if (api.onPhone() || hideKeyOnDesktop()) {
+        var ticked = state.ticks.filter(function (c) { return !!Q().byCol[c]; });
+        /* A wide screen with the panel open and TWO or more questions
+           ticked: no strip. One tiny chip can only name one question, and
+           naming the first while the map is wearing three would be a lie
+           about what the shapes mean; the panel's own key, in full, is
+           right there. A phone's sheet is shut while you look at the map,
+           so it keeps the first ticked question's chip, as it always did. */
+        if (!api.onPhone() && ticked.length > 1) h = "";
+        else h = ticked[0] ? tinyChipHTML(Q().byCol[ticked[0]]) : '<span class="in-chip"><span class="in-chip-t">Tick a question to colour the map</span></span>';
       }
       var f = state.filter;
       if (f) {

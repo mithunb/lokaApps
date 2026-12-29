@@ -97,7 +97,9 @@ check('"Open full map ↗" opens in a tab of its own, safely',
 check('…in the map\'s top corner, clear of the map\'s own round button',
   /\.atlas-embed-site \.embed-open \{ position:absolute; top:8px; right:8px;/.test(html) &&
   /\.atlas-embed-site \.map-style-btn \{ top:52px; \}/.test(html), true);
-check('…and clear of a docked place card', /\.atlas-embed-site \.atlas-stage\.card-docked \.embed-open \{ right:356px; \}/.test(html), true);
+/* A place's card opens in the panel now, not docked at the map's right, so
+   there is nothing at that corner for the link to step aside from. */
+check('…and nothing docks at that corner any more', /card-docked/.test(html), false);
 check('its address is this atlas\'s plain link — no embed flag, no key, no ?via=',
   /return location\.origin \+ location\.pathname\.replace\(\/index\\\.html\$\/, ""\) \+\n\s*"\?dataset=" \+ encodeURIComponent\(DATASET\);/.test(js), true);
 check('…set only once the manifest has named the atlas',

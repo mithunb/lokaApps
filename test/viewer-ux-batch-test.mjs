@@ -46,29 +46,110 @@ const js = fs.readFileSync(ROOT + '/atlas/atlas.js', 'utf8');
 const html = fs.readFileSync(ROOT + '/atlas/index.html', 'utf8');
 const design = fs.readFileSync(ROOT + '/DESIGN.md', 'utf8');
 
-console.log('\n  1. the place card docks at the right on a wide screen');
-const desk = html.slice(html.indexOf('the place card, docked at the right'), html.indexOf('.atlas-full .atlas-stage.card-docked .maplibregl-ctrl-bottom-right') + 120);
-check('inside the wide-screen block, the card sits top-right of the map, 340 wide',
-  /\.atlas-stage \.atlas-popup\.maplibregl-popup \{\s*position:absolute; top:var\(--card-top, 8px\); right:8px; bottom:auto; left:auto;\s*width:340px;/.test(desk), true);
-check('loudly enough to beat the width and transform the map library writes on it', /max-width:none !important; transform:none !important;/.test(desk), true);
-check('as tall as it needs up to the badge, then it scrolls', /max-height:calc\(100% - var\(--card-top, 8px\) - 44px\)/.test(desk) && /\.maplibregl-popup-content \{ width:100%; flex:0 1 auto; min-height:0; overflow-y:auto;/.test(desk), true);
-check('on a narrow desktop the card starts below the toolbar instead of covering it (measured at 900: toolbar ends at 669, card starts at 552)',
-  /if \(strip && strip\.offsetHeight && strip\.getBoundingClientRect\(\)\.right > mr\.right - 340 - 8 - 8\) \{\s*top = Math\.round\(strip\.getBoundingClientRect\(\)\.bottom - mr\.top\) \+ 8;/.test(js) &&
-  /stage\.style\.setProperty\("--card-top", top \+ "px"\);/.test(js), true);
-check('the card body no longer scrolls on its own (the whole card does)', /\.atlas-stage \.atlas-popup \.pop \{ max-height:none; overflow:visible; \}/.test(desk), true);
-check('and it drops the tip, which points at nothing once docked', /\.atlas-stage \.atlas-popup \.maplibregl-popup-tip \{ display:none; \}/.test(desk), true);
-check('the zoom buttons step left of the card while it is open', /\.atlas-stage\.card-docked \.maplibregl-ctrl-bottom-right \{ right:348px; \}/.test(desk), true);
-check('the rule lives in the wide-screen block, so the phone card is untouched',
-  html.indexOf('@media (min-width:721px){') < html.indexOf('the place card, docked at the right') &&
-  html.indexOf('the place card, docked at the right') < html.indexOf('@media (max-width:720px){', html.indexOf('the place card, docked at the right')), true);
+console.log('\n  1. a place opens IN the panel, at every width (29 Dec 2026)');
+const desk = html.slice(html.indexOf('a place opens IN the panel (wide screen)'), html.indexOf('/* ---- the map button'));
+check('inside the wide-screen block, the card takes the panel over and the list steps aside',
+  /\.atlas-panel\.card-mode \.panel-head,\s*\.atlas-panel\.card-mode > \.ctl-search,\s*\.atlas-panel\.card-mode > \.ev-chips,\s*\.atlas-panel\.card-mode > \.ev-subchips,\s*\.atlas-panel\.card-mode \.sheet-body \{ display:none; \}/.test(desk) &&
+  /\.atlas-panel\.card-mode \.sheet-card \{ display:flex; flex-direction:column; flex:1 1 auto; min-height:0; \}/.test(desk), true);
+check('the card scrolls inside the panel, and its own box has no second frame',
+  /\.atlas-panel\.card-mode \.sheet-card-body \{ flex:1 1 auto; min-height:0; overflow-y:auto;/.test(desk) &&
+  /\.atlas-panel\.card-mode \.sheet-card-body \.pop \{ padding:0; max-height:none; overflow:visible;/.test(desk), true);
+check('nothing docks at the map\'s right any more: no card-docked rule is left',
+  /card-docked/.test(html), false);
+check('and atlas.js has let the docked card go with it',
+  /cardDocked|keepClearOfCard|card-top/.test(js), false);
+check('openPopup routes every card into the panel, same HTML, chooser and all',
+  /var cpop = openCardInSheet\(L, feature, lngLat, html, offsetPx\);\s*if \(cpop\) \{\s*if \(rows && rows\.length > 1\) wireChooser\(cpop, L, rows\);\s*announceCard\(L, feature, cpop\);\s*return cpop;\s*\}/.test(js), true);
 check('the phone card keeps its bottom rule with the same !important, as before',
   /\.atlas-stage \.atlas-popup\.maplibregl-popup \{\s*\n\s*position:absolute; inset:auto 8px calc\(var\(--sheet-h, 0px\) \+ 8px\) 8px;/.test(html) &&
   /width:auto; max-width:none !important; transform:none !important;/.test(html), true);
-check('atlas.js knows when the card is docked', /function cardDocked\(\) \{\s*try \{ return window\.matchMedia\("\(min-width: 721px\)"\)\.matches;/.test(js), true);
-check('a docked card ignores the pin offset and anchor', /if \(offsetPx && !docked\) \{/.test(js), true);
-check('the stage is told, and told again when the card closes', /stage\.classList\.add\("card-docked"\);[\s\S]*?pop\.on\("close", function \(\) \{[\s\S]*?stage\.classList\.remove\("card-docked"\);/.test(js), true);
-check('the pin is panned clear of the card and the toolbar', /function keepClearOfCard\(lngLat, offsetPx\) \{[\s\S]*?map\.panBy\(\[dx, dy\], \{ duration: 250 \}\);/.test(js), true);
-check('framing leaves room for the card while one is open', /if \(LAST_POP && cardDocked\(\)\) pad\.right = Math\.min\(mr\.width \* 0\.45, 340 \+ 8 \+ 24\);/.test(js), true);
+check('the pin is panned out from under the panel and the key strip',
+  /function keepPlaceBesidePanel\(lngLat, offsetPx\) \{[\s\S]*?map\.panBy\(\[dx, dy\], \{ duration: 250 \}\);/.test(js), true);
+check('framing no longer keeps room at the right for a card that is not there',
+  /pad\.right = Math\.min\(mr\.width \* 0\.45, 340/.test(js), false);
+check('the way back says what it goes back to — the modes\' questions list included',
+  /if \(controls\.querySelector\("\.in-q, \.in-wrap"\)\) return "Back to the questions";/.test(js) &&
+  /if \(controls\.querySelector\("\.key-entry"\)\) return "Back to the questions";/.test(js) &&
+  /if \(controls\.querySelector\("\.ctl-row"\)\) return "Back to the layers";/.test(js) &&
+  /return "Back to the list";/.test(js), true);
+check('…and a phone\'s sheet is left with whatever words its mode gave it ("This map", "Back to the panel")',
+  /if \(onPhone\(\)\) return;   \/\/ the sheet keeps whatever words its mode gave it/.test(js) &&
+  /back\.lastChild\.nodeValue = "This map"/.test(fs.readFileSync(ROOT + '/atlas/insight-mode.js', 'utf8')), true);
+check('Back puts the list back untouched: nothing is rebuilt, only hidden, so the scroll, the open question and the search text are as they were',
+  /if \(controls\) controls\.scrollTop = prev\.scroll;/.test(js) &&
+  /\.atlas-panel\.card-mode > \.ctl-search,[\s\S]{0,120}\.atlas-panel\.card-mode \.sheet-body \{ display:none; \}/.test(html), true);
+check('a click on EMPTY map puts a wide screen\'s card away (and cannot close the one it just opened)',
+  /if \(CARD\.open && !clusterAt\(e\.point\) && !\(pickAt && pickAt\(e\.point\)\)\) closeCard\(true\);/.test(js) &&
+  /^  var pickAt = null;$/m.test(js) && /pickAt = pick;/.test(js), true);
+check('Esc still goes back to the panel, not to a removed popup',
+  /if \(LAST_POP\._card\) \{ e\.preventDefault\(\); e\.stopImmediatePropagation\(\); closeCard\(true\); return; \}/.test(js), true);
+
+console.log('\n  1b. the key is on the map (wide screens)');
+check('one key element in the markup, hidden until there is something to decode',
+  (html.match(/id="atlas-mapkey"/g) || []).length, 1);
+check('…and a screen reader is not read it twice: the panel already holds every word',
+  /<div class="atlas-mapkey" id="atlas-mapkey" aria-hidden="true" hidden><\/div>/.test(html), true);
+check('ONE key, not two: the strip is copied from the panel\'s own open rows',
+  /\[\]\.slice\.call\(document\.querySelectorAll\("#atlas-controls \.key-entry\.open"\)\)/.test(js) &&
+  /marks: row\.querySelectorAll\("\.key-body \.key-answer"\)/.test(js), true);
+check('hidden when nothing colours the map, and on a phone',
+  /if \(onPhone\(\) \|\| !keys\.length\) \{ box\.hidden = true; return; \}/.test(js) &&
+  /\.filter\(function \(k\) \{ return k\.marks\.length > 0; \}\);/.test(js), true);
+check('shown when a question is on, with its heading and each answer\'s own mark',
+  /box\.appendChild\(el\("span", "mapkey-q", esc\(k\.head \? k\.head\.textContent : ""\)\)\);/.test(js) &&
+  /var sw = k\.marks\[i\]\.querySelector\("\.leg-sat, \.leg-swatch, \.leg-icon, \.leg-dot, \.leg-sw, svg"\);/.test(js) &&
+  /box\.hidden = false;/.test(js), true);
+check('it follows the panel: rebuilt rows, a rebuilt panel and the 720px flip all tell it',
+  (js.match(/queueMapKey\(\);/g) || []).length >= 3, true);
+check('drawn on a wide screen only, beside the panel, and never over the map button',
+  /\.atlas-mapkey \{ display:none; \}/.test(html) &&
+  /\.atlas-mapkey \{ position:absolute; z-index:4; top:8px; left:calc\(var\(--panel-w, 400px\) \+ 1\.5rem\);/.test(html) &&
+  /\.atlas-mapkey\[hidden\] \{ display:none; \}/.test(html), true);
+check('and it is a label, not a target: clicks go to the map underneath',
+  /\.atlas-mapkey \{[^}]*pointer-events:none;/.test(html), true);
+/* The modes draw their own key on the map (insight-mode.js .in-chips) and
+   their panel has no .key-entry rows; #atlas-mapkey serves the standard
+   view, which does. One key on the map either way. */
+check('two layers both coloured show two keys, with a hairline between',
+  /if \(n\) box\.appendChild\(el\("span", "mapkey-sep"\)\);/.test(js) &&
+  /\.mapkey-sep \{ width:1px; align-self:stretch;/.test(html), true);
+check('…and it stands down wherever a mode is already drawing one',
+  /if \(document\.querySelector\("\.atlas-stage > \.in-chips"\)\) \{ box\.hidden = true; return; \}/.test(js), true);
+
+console.log('\n  1d. the modes share the panel, so they share its card');
+const ex = fs.readFileSync(ROOT + '/atlas/explore-mode.js', 'utf8');
+const ev = fs.readFileSync(ROOT + '/atlas/event-mode.js', 'utf8');
+check('"What\'s around here" and Event search close the card before rebuilding the list it hides, at every width',
+  /api\.closeCard\(\);\s*if \(api\.onPhone\(\)\) api\.setSheet\("peek"\);\s*if \(api\.centreOn\)/.test(ex) &&
+  /if \(state\.search\) \{ api\.closeCard\(\); if \(api\.onPhone\(\)\) api\.setSheet\("full"\); \}/.test(ev) &&
+  /api\.closeCard\(\);\s*if \(api\.onPhone\(\)\) api\.setSheet\("peek"\);\s*renderList\(\);/.test(ev), true);
+check('their chip rows step aside under a card instead of hanging over it',
+  /\.atlas-panel\.card-mode > \.ev-chips,\s*\.atlas-panel\.card-mode > \.ev-subchips,/.test(html), true);
+check('a tap on the card\'s body is the phone sheet\'s gesture only',
+  /if \(!onPhone\(\)\) return;\s*if \(!CARD\.open \|\| CARD\.h !== "peek"\) return;/.test(js), true);
+check('opening one place after another from the search box does not pull the keyboard out of it',
+  /if \(back && !typing && \(firstOpen \|\| adrift\)\)/.test(js) && /var adrift = !at \|\| at === document\.body;/.test(js) &&
+  /typing = !!at && \(at\.tagName === "INPUT" \|\| at\.tagName === "TEXTAREA" \|\| at\.isContentEditable\);/.test(js), true);
+check('a card in a folded panel has a height cap, so it scrolls instead of running off the map',
+  /\.atlas-panel\.collapsed\.card-mode \{ width:clamp\(19\.5rem, 36%, 400px\); bottom:8px; \}/.test(html), true);
+
+console.log('\n  1c. the panel on a wide screen: floating, and larger type');
+check('it floats with a margin all round, the page\'s corner and a lifted shadow',
+  /\.atlas-full \.atlas-stage \{ --panel-gap:10px; \}/.test(html) &&
+  /\.atlas-full \.atlas-panel \{ top:var\(--panel-gap, 10px\); bottom:var\(--panel-gap, 10px\); left:var\(--panel-gap, 10px\);\s*border:1px solid var\(--color-border\); border-radius:var\(--radius-lg\); box-shadow:var\(--shadow-lg\); \}/.test(html), true);
+check('the toolbar, the key and the credit line all measure from the panel plus that gap',
+  (html.match(/left:calc\(var\(--panel-w, 400px\) \+ var\(--panel-gap, 10px\) \* 2 \+ 4px\)/g) || []).length, 3);
+check('the question on the map is the panel\'s headline, in the title\'s face',
+  /\.atlas-panel \{ --t-key-head:1\.35rem; --t-key-row:1rem; --t-key-help:\.875rem; \}/.test(html) &&
+  /\.atlas-panel \.key-entry\.open > \.key-toggle \.key-head \{\s*font-family:var\(--font-display\); font-size:var\(--t-key-head\);/.test(html), true);
+check('its answers read at body size, and the small print at 14px',
+  /\.atlas-panel \.key-body button\.key-answer \{ font-size:var\(--t-key-row\); min-height:34px; \}/.test(html) &&
+  /\.atlas-panel \.key-fold, \.atlas-panel \.key-only, \.atlas-panel \.key-note,[\s\S]{0,120}\{ font-size:var\(--t-key-help\); \}/.test(html), true);
+check('the ⓘ beside an answer is a 28px target',
+  /\.atlas-panel \.lbl-info \{ width:28px; height:28px;/.test(html), true);
+check('all of it on a wide screen only: the phone\'s sizes and sheet are untouched',
+  html.indexOf('--t-key-head:1.35rem') > html.indexOf('@media (min-width:721px){') &&
+  html.indexOf('--t-key-head:1.35rem') < html.indexOf('@media (max-width:720px){'), true);
 check('Esc puts the card away (on a phone, back to the layers)', /if \(e\.key !== "Escape" \|\| !LAST_POP \|\| e\.defaultPrevented\) return;[\s\S]*?try \{ LAST_POP\.remove\(\); \} catch \(err\) \{\}/.test(js), true);
 check('a tapped marker is the chosen one; an area\'s marker rings its outline with it', /function spiderClick\(L, entry\) \{[\s\S]*?selectRow\(L, entry\.f\._row, entry\.shape \? shapeRef\(L, entry\.shape, entry\.f\._row\) : null\);/.test(js), true);
 check('the chosen pin wears the Sindoor ring', /\.atlas-mnode\.sel \.atlas-pin\.loc::before \{[^}]*border:2px solid var\(--color-sindoor\);/.test(html) && /function markSelPin\(\) \{/.test(js), true);

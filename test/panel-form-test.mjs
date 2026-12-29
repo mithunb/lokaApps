@@ -20,14 +20,18 @@ console.log('\n  on a wide screen the drawer is docked at the map\'s left edge (
 check('it is flush to the frame, full height, 400px on a laptop', /\.atlas-panel \{ position:absolute; top:0; left:0; bottom:0; z-index:5; width:clamp\(19\.5rem, 36%, 400px\);/.test(html), true);
 check('solid Surface, a hairline on its inner edge, no corners, no shadow',
   /background:var\(--color-surface\);\s*border:0; border-right:1px solid var\(--color-divider\); border-radius:0; box-shadow:none;/.test(html), true);
-/* an atlas fills the page (html.atlas-full): the drawer runs from under the
-   header to the foot, and the credits chip moves to the right of it */
-check('on an atlas it runs to the foot of the map', /\n\s+\.atlas-full \.atlas-panel \{ bottom:0; \}/.test(html), true);
+/* an atlas fills the page (html.atlas-full): since 29 Dec 2026 the drawer
+   FLOATS on the map — a 10px margin all round, the page's corner and the
+   lifted shadow — and the toolbar, the key strip and the credits chip all
+   measure from its width plus that gap, so none of them lands under it. */
+check('on an atlas it floats, a margin all round', /\.atlas-full \.atlas-panel \{ top:var\(--panel-gap, 10px\); bottom:var\(--panel-gap, 10px\); left:var\(--panel-gap, 10px\);/.test(html), true);
 check('and the credits chip sits to the right of the open drawer, never under it',
-  /\.atlas-full \.atlas-stage:has\(> #atlas-panel:not\(\.collapsed\)\) \.map-attrib \{ left:calc\(var\(--panel-w, 400px\) \+ 8px\); \}/.test(html), true);
+  /\.atlas-full \.atlas-stage:has\(> #atlas-panel:not\(\.collapsed\)\) \.map-attrib \{ left:calc\(var\(--panel-w, 400px\) \+ var\(--panel-gap, 10px\) \* 2 \+ 4px\); \}/.test(html), true);
 check('folded, its head alone is the "Layers · N" button', /\.atlas-full \.atlas-panel\.collapsed \{ bottom:auto; width:auto; \}/.test(html), true);
-check('and those two are wide-screen rules, not the phone sheet\'s',
-  /@media \(min-width:721px\)\{\n\s+\.atlas-full \.atlas-stage\.has-strip \.atlas-panel \{ top:0; \}\n\s+\.atlas-full \.atlas-panel \{ bottom:0; \}/.test(html), true);
+check('and those are wide-screen rules, not the phone sheet\'s',
+  /@media \(min-width:721px\)\{[\s\S]{0,1600}\.atlas-full \.atlas-stage \{ --panel-gap:10px; \}/.test(html) &&
+  html.lastIndexOf('@media (min-width:721px){', html.indexOf('--panel-gap:10px')) >
+  html.lastIndexOf('@media (max-width:720px){', html.indexOf('--panel-gap:10px')), true);
 check('and it is open when the page loads, at either width', /panel\.classList\.toggle\("collapsed", mq\.matches\)/.test(html), false);
 const openDrawer = (html.match(/\n    \.atlas-panel \{[^}]*\}/) || [''])[0];
 check('no corner of map is trapped behind a rounded drawer', /border-radius:0;/.test(openDrawer), true);

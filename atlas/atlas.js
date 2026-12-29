@@ -1180,8 +1180,8 @@
         if (overlapsVertically && onLeftHalf && intersectsMap) {
           pad.left = Math.min(mr.width * 0.55, (pr.right - mr.left) + 24);
         }
-        // and for the card docked at the right, while one is open
-        if (LAST_POP && cardDocked()) pad.right = Math.min(mr.width * 0.45, 340 + 8 + 24);
+        /* Nothing is docked at the map's right any more: a place's card opens
+           inside the panel (card-mode), whose room is already measured above. */
       }
     } catch (e) {}
     return pad;
@@ -6643,6 +6643,7 @@
     wireSheet();
     if (CARD.open) closeCard(true);   // a redraw replaces the places a card was about
     setSheet(SHEET);
+    queueMapKey();   // and the key on the map says what the rebuilt panel says
     /* A mark carries how many of its layers are on, so it has to hear about a
        switch moving. One listener on the panel rather than one per switch, and
        it survives the panel being rebuilt because the panel is what it is on. */
@@ -6874,6 +6875,7 @@
   function renderExtra(L) {
     var box = L._extra; if (!box) return;
     box.innerHTML = "";
+    queueMapKey();   // the key on the map follows whatever these rows become
 
     /* The keys are listed even while the layer is off, and this is the whole of
        D. They used to exist only under a layer that was showing, which meant a
@@ -7289,6 +7291,13 @@
   /* ==================================================================
      POPUPS
   ================================================================== */
+  /* What is under a point on the map, if anything. The lookup itself is
+     built inside wirePopups, where the clickable layer ids are known; it is
+     published here because the sheet needs the same answer — "was that
+     click on empty map?" — and a lookup held in another function's scope
+     threw a ReferenceError the moment it was asked from outside. Null until
+     the layers are wired. */
+  var pickAt = null;
   function wirePopups() {
     var clickable = MANIFEST.layers.filter(function (L) { return L.popup && L.type !== "marker"; });
     var ids = [];
@@ -7316,6 +7325,7 @@
       });
       return best;
     }
+    pickAt = pick;   // the sheet asks the same question (wireSheetMap)
     function clearHover() { if (hoverRef) { try { map.setFeatureState(hoverRef, { hover: false }); } catch (e) {} hoverRef = null; } }
     /* Every row of a contributed layer under the point, not only the top one:
        the top shape hid its twins from a tap. Rows are told apart by their
@@ -7411,29 +7421,28 @@
     if (!html) return;
     var at = feature.properties && feature.properties._srow;
     if (rows && rows.length > 1) html = chooserHTML(L, rows, at != null ? at : feature._row) + html;
-    /* On a phone the card goes into the bottom sheet, not over the map
-       (openCardInSheet) — the same HTML, the chooser included, so there is
-       one card. The wide screen keeps its docked card below. */
-    if (onPhone()) {
-      var cpop = openCardInSheet(L, feature, lngLat, html);
-      if (cpop && rows && rows.length > 1) wireChooser(cpop, L, rows);
+    /* The card goes into the panel — the sheet on a phone, the side panel on
+       a wide screen (openCardInSheet) — and never over the map. The same
+       HTML either way, the chooser included, so there is one card. A card
+       floating over the map covered the very place it was about; in the
+       panel the map stays whole and one "Back" puts the list back as it was. */
+    var cpop = openCardInSheet(L, feature, lngLat, html, offsetPx);
+    if (cpop) {
+      if (rows && rows.length > 1) wireChooser(cpop, L, rows);
       announceCard(L, feature, cpop);
       return cpop;
     }
+    /* No panel on the page at all (an embed stripped to the map, say): the
+       card falls back to a popup beside its pin, as it always did. */
     var opts = { closeButton: true, maxWidth: "320px", className: "atlas-popup" };
     // An un-fanned popup used to open with no offset, right on the pin — fine
     // over a 20px circle, but the taller pin now sits under its own popup.
     opts.offset = 30;
-    /* On a wide screen the card is docked at the map's right (see the
-       desktop rule in index.html), so the pin's offset and anchor mean
-       nothing to it — the stylesheet fixes its place. The pin stays marked
-       (selectRow) and is panned clear of the card (keepClearOfCard). */
-    var docked = cardDocked();
     // a spiderfied marker keeps its true lngLat plus a px displacement — the
     // popup takes the same displacement so it points at the pin the user
     // sees, and (fanned pins only) an anchor chosen to open away from the
     // rest of the fan, nudged so it clears the pin's own body
-    if (offsetPx && !docked) {
+    if (offsetPx) {
       var off = [offsetPx[0], offsetPx[1]];
       if (anchor) {
         // the pin is 28px tall now, not 20 — these clear its body
@@ -7449,37 +7458,9 @@
     LAST_POP = pop;
     announceCard(L, feature, pop);
     if (rows && rows.length > 1) wireChooser(pop, L, rows);
-    var stage = map.getContainer().closest(".atlas-stage");
-    if (docked) {
-      if (stage) {
-        stage.classList.add("card-docked");
-        /* the toolbar (search, Map/Satellite) floats top-left of the map;
-           where the map is narrow enough for it to reach under the card,
-           the card starts below it instead of covering it */
-        var top = 8;
-        try {
-          var strip = document.querySelector(".atlas-strip");
-          var mr = map.getContainer().getBoundingClientRect();
-          if (strip && strip.offsetHeight && strip.getBoundingClientRect().right > mr.right - 340 - 8 - 8) {
-            top = Math.round(strip.getBoundingClientRect().bottom - mr.top) + 8;
-          }
-        } catch (e) {}
-        stage.style.setProperty("--card-top", top + "px");
-      }
-      pop.on("close", function () {
-        if (LAST_POP === pop) LAST_POP = null;
-        if (stage && !LAST_POP) stage.classList.remove("card-docked");
-      });
-      keepClearOfCard(lngLat, offsetPx);
-    } else {
-      pop.on("close", function () { if (LAST_POP === pop) LAST_POP = null; });
-      keepClearOfStrip(pop);
-    }
+    pop.on("close", function () { if (LAST_POP === pop) LAST_POP = null; });
+    keepClearOfStrip(pop);
     return pop;
-  }
-  // wide enough for the card to dock at the right (the phone keeps its bottom card)
-  function cardDocked() {
-    try { return window.matchMedia("(min-width: 721px)").matches; } catch (e) { return false; }
   }
   // Esc puts the card away, as it does the fan and the tooltip
   document.addEventListener("keydown", function (e) {
@@ -7499,35 +7480,34 @@
     if (over > 0) map.panBy([0, -over], { duration: 250 });
   }
 
-  /* The docked card covers the map's right edge, so the place the card is
-     about could be under it — or under the toolbar at the top, or just off
-     an edge. Pan the map the least distance that brings the pin (28px
-     tall, its rows beside it) into the open, so the card and its place are
-     both in view. Measured from the card's own box, so a narrower map is
-     handled the same way. */
-  function keepClearOfCard(lngLat, offsetPx) {
-    if (!LAST_POP || !LAST_POP.getElement) return;
-    var el = LAST_POP.getElement();
+  /* The card is in the panel now, and the panel covers the map's left edge,
+     so a place opened from the list or from search could be underneath it —
+     or under the key strip at the top, or just off an edge. Pan the map the
+     least distance that brings the pin (28px tall, its rows beside it) into
+     the open, so the card and its place are both in view. Measured from the
+     panel's own box, so a narrower map is handled the same way. */
+  function keepPlaceBesidePanel(lngLat, offsetPx) {
+    if (!map || !lngLat) return;
     var box = map.getContainer();
     var mr = box.getBoundingClientRect();
-    var cr = el.getBoundingClientRect();
     var p = map.project(lngLat);
     if (offsetPx) { p.x += offsetPx[0]; p.y += offsetPx[1]; }
     var room = 48;                                     // the pin and a little air
-    var rightLimit = (cr.width ? cr.left - mr.left : mr.width) - room;
-    /* and clear of the side panel docked at the left (the room viewPadding
-       makes for it, which measures the panel), so the pin is never under it */
-    var padL = viewPadding().left;                     // 40 when no panel is over the map
-    var leftLimit = padL > 40 ? Math.max(room, padL - 24 + room) : room;
-    var dx = 0, dy = 0;
-    if (p.x > rightLimit) dx = p.x - rightLimit;
-    else if (p.x < leftLimit) dx = p.x - leftLimit;
-    var topLimit = 40;
-    var strip = document.querySelector(".atlas-strip");
-    if (strip && strip.offsetHeight) {
-      var sr = strip.getBoundingClientRect();
-      if (p.x + mr.left > sr.left - 20 && p.x + mr.left < sr.right + 20) topLimit = sr.bottom - mr.top + 40;
+    var leftLimit = room;
+    var panel = document.getElementById("atlas-panel");
+    if (panel && !panel.classList.contains("collapsed")) {
+      var pr = panel.getBoundingClientRect();
+      if (pr.width && pr.right > mr.left && pr.left < mr.right) leftLimit = Math.max(room, pr.right - mr.left + room);
     }
+    var dx = 0, dy = 0;
+    if (p.x < leftLimit) dx = p.x - leftLimit;
+    else if (p.x > mr.width - room) dx = p.x - (mr.width - room);
+    var topLimit = 40;
+    [document.querySelector(".atlas-strip"), document.getElementById("atlas-mapkey")].forEach(function (top) {
+      if (!top || top.hidden || !top.offsetHeight) return;
+      var sr = top.getBoundingClientRect();
+      if (p.x + mr.left > sr.left - 20 && p.x + mr.left < sr.right + 20) topLimit = Math.max(topLimit, sr.bottom - mr.top + 40);
+    });
     if (p.y - 34 < topLimit) dy = (p.y - 34) - topLimit;
     else if (p.y > mr.height - 24) dy = p.y - (mr.height - 24);
     if (dx || dy) map.panBy([dx, dy], { duration: 250 });
@@ -8658,10 +8638,43 @@
   var CARD = { open: false, h: "peek", prev: null, lngLat: null, quietUntil: 0 };
   function heights() { return CARD.open ? CARD_HEIGHTS : SHEET_HEIGHTS; }
   function curH() { return CARD.open ? CARD.h : SHEET; }
-  function openCardInSheet(L, feature, lngLat, html) {
+  /* The way back says what it goes back TO, in the panel's own words: the
+     questions, the layers, or the list.
+
+     WIDE SCREENS ONLY. A phone's sheet is left exactly as it was: there the
+     head is 48px with a ✕ beside it and no room for a sentence, and each
+     mode words its own way back ("This map", "Back to the panel" —
+     insight-mode.js). Rewording it there would overwrite what a mode had
+     just set, which is what happened the first time this ran at every
+     width. The wording is read off the panel standing behind the card, so
+     on a wide screen it is never a guess about what a mode put there. */
+  function wayBackWords() {
+    var controls = document.getElementById("atlas-controls");
+    if (!controls) return "Back to the list";
+    // the modes' own questions list (insight-mode.js), and the standard view's
+    if (controls.querySelector(".in-q, .in-wrap")) return "Back to the questions";
+    if (controls.querySelector(".key-entry")) return "Back to the questions";
+    if (controls.querySelector(".ctl-row")) return "Back to the layers";
+    return "Back to the list";
+  }
+  function sayWayBack() {
+    if (onPhone()) return;   // the sheet keeps whatever words its mode gave it
+    var back = document.getElementById("sheet-card-back");
+    if (!back) return;
+    var words = wayBackWords();
+    var txt = back.lastChild;
+    if (txt && txt.nodeType === 3) txt.nodeValue = words;
+    else back.appendChild(document.createTextNode(words));
+    back.setAttribute("aria-label", words);
+  }
+  /* The same card in the same place on every screen: the sheet on a phone,
+     the side panel on a wide one. Nothing in the panel is rebuilt — the
+     list is hidden under the card and comes back exactly as it was. */
+  function openCardInSheet(L, feature, lngLat, html, offsetPx) {
     var panel = document.getElementById("atlas-panel");
     var body = document.getElementById("sheet-card-body");
     if (!panel || !body) return null;
+    var firstOpen = !CARD.open;
     if (!CARD.open) {
       var controls = document.getElementById("atlas-controls");
       CARD.prev = { h: SHEET, scroll: controls ? controls.scrollTop : 0 };
@@ -8670,6 +8683,7 @@
       var cardEl = document.getElementById("sheet-card");
       if (cardEl) cardEl.hidden = false;
     }
+    sayWayBack();
     body.innerHTML = html;
     body.scrollTop = 0;
     CARD.lngLat = lngLat;
@@ -8686,12 +8700,32 @@
     };
     CARD.pop = pop;
     LAST_POP = pop;
-    // opened from the list (sheet full) it is read full; from a pin, peeked over the map
-    setSheet(CARD.prev && CARD.prev.h === "full" ? "full" : "peek");
-    keepPlaceAboveSheet(lngLat);
-    // the keyboard lands on the way back, so the card is never a trap
+    if (onPhone()) {
+      // opened from the list (sheet full) it is read full; from a pin, peeked over the map
+      setSheet(CARD.prev && CARD.prev.h === "full" ? "full" : "peek");
+      keepPlaceAboveSheet(lngLat);
+    } else {
+      /* the panel is where the card is: ease the place out from under it.
+         A fanned pin keeps its true lngLat plus a px displacement, so the
+         displacement comes too — otherwise the map is panned to clear a
+         point the pin is not standing on. */
+      keepPlaceBesidePanel(lngLat, offsetPx);
+    }
+    /* The keyboard lands on the way back, so the card is never a trap —
+       unless the reader is in the middle of typing: opening one place after
+       another from the search box used to pull the keyboard out of the box
+       on every hit, and the next keystroke went nowhere. Otherwise it
+       always lands there, first card or fifth: the line the keyboard was
+       on inside the last card has just been replaced by this one's, which
+       drops focus on <body> and leaves nothing to tab from. */
+    var typing = false, at = null;
+    try {
+      at = document.activeElement;
+      typing = !!at && (at.tagName === "INPUT" || at.tagName === "TEXTAREA" || at.isContentEditable);
+    } catch (e) {}
+    var adrift = !at || at === document.body;
     var back = document.getElementById("sheet-card-back");
-    if (back) { try { back.focus({ preventScroll: true }); } catch (e) { back.focus(); } }
+    if (back && !typing && (firstOpen || adrift)) { try { back.focus({ preventScroll: true }); } catch (e) { back.focus(); } }
     return pop;
   }
   function closeCard(keepSelection) {
@@ -8711,7 +8745,7 @@
     if (closing) closing._closers.forEach(function (fn) { try { fn({ target: closing }); } catch (e) {} });
     var prev = CARD.prev || { h: "peek", scroll: 0 };
     CARD.prev = null;
-    setSheet(prev.h);
+    if (onPhone()) setSheet(prev.h);
     var controls = document.getElementById("atlas-controls");
     if (controls) controls.scrollTop = prev.scroll;
     if (!keepSelection) clearSelection();
@@ -8854,6 +8888,10 @@
     if (cardBody) {
       // peeked: a tap on the name that is not a control shows the whole card
       cardBody.addEventListener("click", function (e) {
+        // heights are the phone sheet's: on a wide screen the card fills the
+        // panel already, and setting data-h there would leave the panel in a
+        // state nothing puts back
+        if (!onPhone()) return;
         if (!CARD.open || CARD.h !== "peek") return;
         if (e.target.closest && e.target.closest("button, a, input, [data-fold]")) return;
         if (Date.now() - (panel._dragEnd || 0) < 350) return;
@@ -8863,8 +8901,13 @@
     }
     var list = document.getElementById("atlas-controls");
     if (list) dragSheet(list, list);
-    // a phone that grows into a wide screen keeps its card no longer
-    window.matchMedia("(max-width: 720px)").addEventListener("change", function (e) { if (!e.matches && CARD.open) closeCard(true); });
+    /* A phone that grows into a wide screen keeps its card: both widths open
+       a place in the panel now. Only the way back is re-worded, since the
+       wide screen has room to say what it goes back to. */
+    window.matchMedia("(max-width: 720px)").addEventListener("change", function () {
+      if (CARD.open) sayWayBack();
+      queueMapKey();   // the strip belongs to wide screens: drawn or dropped with the flip
+    });
   }
   /* The sheet follows the finger. A drag on the head always moves it; on
      the list (or a card's body) it moves the sheet only when it is peeked,
@@ -8919,12 +8962,96 @@
   function wireSheetMap() {
     if (!map || map._sheetWired) return;
     map._sheetWired = true;
-    map.on("click", function () {
-      if (!onPhone()) return;
+    map.on("click", function (e) {
+      if (!onPhone()) {
+        /* A wide screen: a click on EMPTY map puts the card away and the
+           questions back, the way a click off a popup used to close it.
+           Empty is asked of the map itself (no disc, no feature under the
+           point), so the click that just opened another place cannot close
+           it again — these two map listeners fire one after the other. */
+        if (CARD.open && !clusterAt(e.point) && !(pickAt && pickAt(e.point))) closeCard(true);
+        return;
+      }
       // a full card lowers to its name over the map; a peeked one goes back to the list
       if (CARD.open) { if (CARD.h === "full") setSheet("peek"); else closeCard(true); return; }
       if (SHEET !== "peek") setSheet("peek");
     });
+  }
+
+  /* ---- the key, on the map (wide screens) ----
+     ONE key, said where it is needed: this copies the panel's own open
+     question — its heading and each answer's mark and word — onto a strip
+     at the map's top edge, so a reader looking at the colours can read
+     them without looking away, and the strip can never say something the
+     panel does not. It is built from the rendered rows, never from the
+     manifest, for exactly the reason syncSheetHead is: a key that decodes
+     marks the map is not wearing is worse than no key at all.
+
+     Nothing colours the map — no question open, or its layer hidden, so
+     the panel drew no answer rows — and the strip is not drawn. A phone
+     keeps its sheet, where the same rows are already one tap away, and a
+     strip would eat the little map it has. */
+  var mapKeyQueued = false;
+  function queueMapKey() {
+    if (mapKeyQueued) return;
+    mapKeyQueued = true;
+    var run = function () { mapKeyQueued = false; try { syncMapKey(); } catch (e) {} };
+    // after this frame's rebuilding, so the rows it reads are the final ones
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+    else setTimeout(run, 0);
+  }
+  // at most this many answers on the strip; the rest are counted, and the
+  // panel holds them all — the strip is a glance, not the whole list
+  var MAPKEY_CAP = 8;
+  function syncMapKey() {
+    var box = document.getElementById("atlas-mapkey");
+    if (!box) return;
+    box.innerHTML = "";
+    /* The modes (Event, Explore, Insight, Field) draw their own key on the
+       map — insight-mode.js's .in-chips — and their panel has no .key-entry
+       rows, so the two can never both appear. The guard says so out loud
+       rather than leaving it to that coincidence: ONE key on the map. */
+    if (document.querySelector(".atlas-stage > .in-chips")) { box.hidden = true; return; }
+    /* EVERY open question whose layer is actually on the map, not just the
+       first one found. A key is listed while its layer is switched off, and
+       its row then holds no answers at all (buildKeyToggles: key-held) — a
+       heading decoding marks nobody can see is worse than no key, so a row
+       with no answer rows is left out. Two layers both coloured show two
+       keys, side by side with a hairline between: the map is wearing both,
+       so the strip says both. */
+    var keys = [].slice.call(document.querySelectorAll("#atlas-controls .key-entry.open"))
+      .map(function (row) {
+        return { head: row.querySelector(".key-head"), marks: row.querySelectorAll(".key-body .key-answer") };
+      })
+      .filter(function (k) { return k.marks.length > 0; });
+    if (onPhone() || !keys.length) { box.hidden = true; return; }
+    keys.forEach(function (k, n) {
+      if (n) box.appendChild(el("span", "mapkey-sep"));
+      box.appendChild(el("span", "mapkey-q", esc(k.head ? k.head.textContent : "")));
+      for (var i = 0; i < k.marks.length && i < MAPKEY_CAP; i++) {
+        var item = el("span", "mapkey-item");
+        // the panel's own mark, whichever kind it drew: the key's shape, a
+        // declared picture, or a plain coloured swatch (see swatch())
+        var sw = k.marks[i].querySelector(".leg-sat, .leg-swatch, .leg-icon, .leg-dot, .leg-sw, svg");
+        if (sw) item.appendChild(sw.cloneNode(true));
+        var lab = k.marks[i].querySelector(".leg-label");
+        item.appendChild(el("span", "", esc(lab ? lab.textContent : "")));
+        box.appendChild(item);
+      }
+      if (k.marks.length > MAPKEY_CAP) box.appendChild(el("span", "mapkey-more", "+" + (k.marks.length - MAPKEY_CAP) + " more"));
+    });
+    box.hidden = false;
+    /* Under the map's toolbar where one is drawn beside the panel, so the
+       two never overlap; at the map's own top edge where it is not. */
+    var strip = document.querySelector(".atlas-strip");
+    var stage = document.querySelector(".atlas-stage");
+    var top = 8;
+    try {
+      if (strip && strip.offsetHeight && stage) {
+        top = Math.round(strip.getBoundingClientRect().bottom - stage.getBoundingClientRect().top) + 8;
+      }
+    } catch (e) {}
+    box.style.top = top + "px";
   }
 
   function buildBar() {

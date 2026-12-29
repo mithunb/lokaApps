@@ -850,7 +850,14 @@ console.log('\n  the panel as a legend, and Research mode');
   v.state.info = null;
   check('a split filter picked earlier never shows a split bar outside Research mode', (v.state.filter = { col: 'pattern_1', ans: 'established', col2: 'pattern_2', ans2: 'x' }, /in-split/.test(v.panelHTML())), false);
   v.state.filter = null;
-  check('desktop: the map key stands down while the panel is open and comes back when it folds; a phone keeps it', [/function hideKeyOnDesktop\(\) \{\n\s+if \(typeof document === "undefined" \|\| api\.onPhone\(\)\) return false;\n\s+var panel = document\.getElementById\("atlas-panel"\);\n\s+return !!panel && !panel\.classList\.contains\("collapsed"\);/.test(imSrc), /var h = api\.onPhone\(\) \? tinyChipHTML\(st\) : hideKeyOnDesktop\(\) \? "" : keyHTML\(st\);/.test(imSrc), /new MutationObserver\(function \(\) \{ renderChips\(\); \}\)\.observe\(panel, \{ attributes: true, attributeFilter: \["class"\] \}\);/.test(imSrc)], [true, true, true]);
+  /* 29 Dec 2026: the key no longer stands DOWN on a wide screen while the
+     panel is open — a reader watching the colours should not have to look
+     back at the panel to read them, and with a place's card open the panel
+     is not saying it at all. The panel open (either width) gets the tiny
+     chip at the map's top edge; folded away, the fuller key with counts. */
+  check('the map always carries a key: the tiny chip while the panel is open, the fuller key when it is folded away', [/function hideKeyOnDesktop\(\) \{\n\s+if \(typeof document === "undefined" \|\| api\.onPhone\(\)\) return false;\n\s+var panel = document\.getElementById\("atlas-panel"\);\n\s+return !!panel && !panel\.classList\.contains\("collapsed"\);/.test(imSrc), /var h = \(api\.onPhone\(\) \|\| hideKeyOnDesktop\(\)\) \? tinyChipHTML\(st\) : keyHTML\(st\);/.test(imSrc), /new MutationObserver\(function \(\) \{ renderChips\(\); \}\)\.observe\(panel, \{ attributes: true, attributeFilter: \["class"\] \}\);/.test(imSrc)], [true, true, true]);
+  check('…and on a wide screen it is a strip at the map\'s top edge beside the panel, clear of the round map button', [/@media \(min-width:721px\)\{\.atlas-stage>\.in-chips\{right:auto;max-width:calc\(100% - var\(--in-left,24px\) - 72px\)\}/.test(imSrc), /\.in-tiny-q\{font-family:var\(--font-display,Georgia,serif\)/.test(imSrc), /420px/.test(imSrc)], [true, true, false]);
+  check('Research mode: one question ticked gets the same tiny chip; two or more on a wide screen get no strip at all (one chip cannot name three questions), and a phone is unchanged', [/if \(api\.onPhone\(\) \|\| hideKeyOnDesktop\(\)\) \{\n\s+var ticked = state\.ticks/.test(imSrc), /if \(!api\.onPhone\(\) && ticked\.length > 1\) h = "";/.test(imSrc), /else h = ticked\[0\] \? tinyChipHTML\(Q\(\)\.byCol\[ticked\[0\]\]\)/.test(imSrc)], [true, true, true]);
   // Research mode on
   v.setResearch(true);
   pins.length = 0; bf.slice(0, 40).concat([bf.find((f) => !f.properties.pattern_1)]).forEach((f) => v.pinEl(X, f));
