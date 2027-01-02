@@ -7486,6 +7486,19 @@
      least distance that brings the pin (28px tall, its rows beside it) into
      the open, so the card and its place are both in view. Measured from the
      panel's own box, so a narrower map is handled the same way. */
+  /* The key strip lets the map be dragged through it (pointer-events:none),
+     so a click on its words arrives at the map. It is not a click on empty
+     map: somebody reading the key has not asked for the place to close. */
+  function onKeyStrip(e) {
+    var o = e && e.originalEvent;
+    if (!o) return false;
+    // either key: the standard view's strip, or the one the modes draw (insight-mode.js .in-chips)
+    return [document.getElementById("atlas-mapkey"), document.querySelector(".atlas-stage > .in-chips")].some(function (strip) {
+      if (!strip || strip.hidden || !strip.offsetHeight) return false;
+      var r = strip.getBoundingClientRect();
+      return o.clientX >= r.left && o.clientX <= r.right && o.clientY >= r.top && o.clientY <= r.bottom;
+    });
+  }
   function keepPlaceBesidePanel(lngLat, offsetPx) {
     if (!map || !lngLat) return;
     var box = map.getContainer();
@@ -7495,7 +7508,10 @@
     var room = 48;                                     // the pin and a little air
     var leftLimit = room;
     var panel = document.getElementById("atlas-panel");
-    if (panel && !panel.classList.contains("collapsed")) {
+    /* A folded panel unfolds to hold a card (.collapsed.card-mode), so it is
+       over the map then as well: a place by the left edge must still be
+       moved out from under it. */
+    if (panel && (!panel.classList.contains("collapsed") || panel.classList.contains("card-mode"))) {
       var pr = panel.getBoundingClientRect();
       if (pr.width && pr.right > mr.left && pr.left < mr.right) leftLimit = Math.max(room, pr.right - mr.left + room);
     }
@@ -8657,12 +8673,25 @@
     if (controls.querySelector(".ctl-row")) return "Back to the layers";
     return "Back to the list";
   }
+  var WIDE_WAY_BACK = /^Back to the (questions|layers|list)$/;
   function sayWayBack() {
-    if (onPhone()) return;   // the sheet keeps whatever words its mode gave it
     var back = document.getElementById("sheet-card-back");
     if (!back) return;
-    var words = wayBackWords();
     var txt = back.lastChild;
+    var now = txt && txt.nodeType === 3 ? txt.nodeValue : "";
+    if (onPhone()) {
+      /* The sheet keeps whatever words its mode gave it. The one thing to
+         undo: a wide window narrowed to a phone with a card open still wore
+         the wide sentence, so the words it had before are put back. */
+      if (back._phoneWords && WIDE_WAY_BACK.test(now)) {
+        txt.nodeValue = back._phoneWords.text;
+        back.setAttribute("aria-label", back._phoneWords.label);
+      }
+      return;
+    }
+    // remember the phone's words before the wide sentence goes over them
+    if (!WIDE_WAY_BACK.test(now)) back._phoneWords = { text: now, label: back.getAttribute("aria-label") || now };
+    var words = wayBackWords();
     if (txt && txt.nodeType === 3) txt.nodeValue = words;
     else back.appendChild(document.createTextNode(words));
     back.setAttribute("aria-label", words);
@@ -8969,7 +8998,7 @@
            Empty is asked of the map itself (no disc, no feature under the
            point), so the click that just opened another place cannot close
            it again — these two map listeners fire one after the other. */
-        if (CARD.open && !clusterAt(e.point) && !(pickAt && pickAt(e.point))) closeCard(true);
+        if (CARD.open && !onKeyStrip(e) && !clusterAt(e.point) && !(pickAt && pickAt(e.point))) closeCard(true);
         return;
       }
       // a full card lowers to its name over the map; a peeked one goes back to the list

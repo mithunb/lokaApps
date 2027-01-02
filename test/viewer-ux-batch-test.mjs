@@ -73,13 +73,13 @@ check('the way back says what it goes back to — the modes\' questions list inc
   /if \(controls\.querySelector\("\.ctl-row"\)\) return "Back to the layers";/.test(js) &&
   /return "Back to the list";/.test(js), true);
 check('…and a phone\'s sheet is left with whatever words its mode gave it ("This map", "Back to the panel")',
-  /if \(onPhone\(\)\) return;   \/\/ the sheet keeps whatever words its mode gave it/.test(js) &&
+  // (that it is LEFT so is run for real in the follow-ups block below; here, that the mode still sets them)
   /back\.lastChild\.nodeValue = "This map"/.test(fs.readFileSync(ROOT + '/atlas/insight-mode.js', 'utf8')), true);
 check('Back puts the list back untouched: nothing is rebuilt, only hidden, so the scroll, the open question and the search text are as they were',
   /if \(controls\) controls\.scrollTop = prev\.scroll;/.test(js) &&
   /\.atlas-panel\.card-mode > \.ctl-search,[\s\S]{0,120}\.atlas-panel\.card-mode \.sheet-body \{ display:none; \}/.test(html), true);
 check('a click on EMPTY map puts a wide screen\'s card away (and cannot close the one it just opened)',
-  /if \(CARD\.open && !clusterAt\(e\.point\) && !\(pickAt && pickAt\(e\.point\)\)\) closeCard\(true\);/.test(js) &&
+  /if \(CARD\.open && !onKeyStrip\(e\) && !clusterAt\(e\.point\) && !\(pickAt && pickAt\(e\.point\)\)\) closeCard\(true\);/.test(js) &&
   /^  var pickAt = null;$/m.test(js) && /pickAt = pick;/.test(js), true);
 check('Esc still goes back to the panel, not to a removed popup',
   /if \(LAST_POP\._card\) \{ e\.preventDefault\(\); e\.stopImmediatePropagation\(\); closeCard\(true\); return; \}/.test(js), true);
@@ -239,6 +239,44 @@ console.log('\n  a question needs 30% of places to be a key');
 check('the threshold is 30%', /var QUESTION_MIN_REACH = 0\.30;/.test(js), true);
 check('a question under it is marked, not dropped, so cards keep its answer', /var tooFew = Boolean\(isQuestion && !committed && named \/ feats\.length < QUESTION_MIN_REACH\);/.test(js), true);
 check('and the panel leaves its tick out', /if \(opt\.tooFew\) return;/.test(js), true);
+
+console.log('\n  the follow-ups to the wide-screen layout (1 Jan 2027)');
+{
+  // the way back, run for real against a stand-in button: wide words on a wide screen, the mode's own back on a phone
+  const m = /var WIDE_WAY_BACK = [\s\S]*?\n  function sayWayBack\(\) \{[\s\S]*?\n  \}\n/.exec(js);
+  check('the way-back code is there to run', Boolean(m), true);
+  const back = { lastChild: { nodeType: 3, nodeValue: 'This map' }, attrs: { 'aria-label': 'Back to the panel' },
+    getAttribute(k) { return this.attrs[k]; }, setAttribute(k, v) { this.attrs[k] = v; }, appendChild() {} };
+  let phone = true;
+  const say = new Function('onPhone', 'document', 'wayBackWords', (m ? m[0] : '') + '; return sayWayBack;')(
+    () => phone, { getElementById: () => back }, () => 'Back to the questions');
+  say();
+  check('a phone that was never wide keeps its mode\'s words', [back.lastChild.nodeValue, back.attrs['aria-label']], ['This map', 'Back to the panel']);
+  phone = false; say();
+  check('a wide screen says what it goes back to', [back.lastChild.nodeValue, back.attrs['aria-label']], ['Back to the questions', 'Back to the questions']);
+  say();
+  check('…and saying it twice does not lose the phone\'s words', back._phoneWords, { text: 'This map', label: 'Back to the panel' });
+  phone = true; say();
+  check('narrowed to a phone with the card open, the mode\'s own words come back', [back.lastChild.nodeValue, back.attrs['aria-label']], ['This map', 'Back to the panel']);
+  back.lastChild.nodeValue = 'Around here'; back.attrs['aria-label'] = 'Back to the list nearby'; say();
+  check('words a mode sets afterwards on a phone are left alone', back.lastChild.nodeValue, 'Around here');
+
+  // the key strip: a click on it is not a click on empty map
+  const k = /function onKeyStrip\(e\) \{[\s\S]*?\n  \}\n/.exec(js);
+  const strip = { hidden: false, offsetHeight: 40, getBoundingClientRect: () => ({ left: 420, right: 900, top: 70, bottom: 110 }) };
+  let modeStrip = null;
+  const on = new Function('document', (k ? k[0] : 'function onKeyStrip(){}') + '; return onKeyStrip;')({ getElementById: () => strip, querySelector: () => modeStrip });
+  check('a click on the strip\'s words is on the strip', on({ originalEvent: { clientX: 500, clientY: 90 } }), true);
+  check('a click beside it is not', on({ originalEvent: { clientX: 500, clientY: 300 } }), false);
+  strip.hidden = true;
+  check('a hidden strip is never in the way', on({ originalEvent: { clientX: 500, clientY: 90 } }), false);
+  modeStrip = { hidden: false, offsetHeight: 48, getBoundingClientRect: () => ({ left: 422, right: 693, top: 66, bottom: 114 }) };
+  check('the key a mode draws on the map counts as the strip too', on({ originalEvent: { clientX: 500, clientY: 90 } }), true);
+  check('the empty-map click asks it before closing a card', /if \(CARD\.open && !onKeyStrip\(e\) && !clusterAt\(e\.point\)/.test(js), true);
+  check('a folded panel that opens for a card still moves a place out from under it',
+    /!panel\.classList\.contains\("collapsed"\) \|\| panel\.classList\.contains\("card-mode"\)/.test(js), true);
+  check('the markup no longer says a wide screen never shows the card', /On a wide screen it is never shown/.test(html), false);
+}
 
 console.log('\n  ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
